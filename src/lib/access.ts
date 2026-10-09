@@ -39,6 +39,11 @@ export const getStaffAccess = cache(async (): Promise<StaffAccess> => {
   };
 });
 
+export function canAccess(access: StaffAccess, key: ModuleKey): boolean {
+  const def = MODULES.find((m) => m.key === key);
+  return !!access.staff && !!def && hasModuleAccess(def, access.staff.role, access.grantedKeys);
+}
+
 export function accessibleModules(access: StaffAccess): ModuleDef[] {
   if (!access.staff) return [];
   const role = access.staff.role;

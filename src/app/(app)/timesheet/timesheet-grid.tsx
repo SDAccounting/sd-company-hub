@@ -9,6 +9,7 @@ interface EntryFromServer {
   id: string;
   client_id: string | null;
   category_id: string | null;
+  engagement_id: string | null;
   entry_date: string;
   hours: number;
   note: string | null;
@@ -20,17 +21,19 @@ interface Option {
 }
 
 interface GridRow {
-  key: string; // `${clientId}|${categoryId}`
+  key: string; // `${clientId}|${categoryId}|${engagementId}`
   clientId: string | null;
   categoryId: string | null;
+  engagementId: string | null;
   clientName: string;
   categoryName: string;
+  engagementLabel: string | null;
   hours: (number | null)[]; // per day, Mon..Sun
   notes: (string | null)[];
 }
 
-function rowKey(clientId: string | null, categoryId: string | null) {
-  return `${clientId ?? "none"}|${categoryId ?? "none"}`;
+function rowKey(clientId: string | null, categoryId: string | null, engagementId: string | null) {
+  return `${clientId ?? "none"}|${categoryId ?? "none"}|${engagementId ?? "none"}`;
 }
 
 function sortRows(rows: GridRow[]) {
@@ -42,18 +45,21 @@ function buildRows(
   days: WeekDay[],
   clientNames: Map<string, string>,
   categoryNames: Map<string, string>,
+  engagementLabels: Record<string, string>,
 ): GridRow[] {
   const byKey = new Map<string, GridRow>();
   for (const e of entries) {
-    const key = rowKey(e.client_id, e.category_id);
+    const key = rowKey(e.client_id, e.category_id, e.engagement_id);
     let row = byKey.get(key);
     if (!row) {
       row = {
         key,
         clientId: e.client_id,
         categoryId: e.category_id,
+        engagementId: e.engagement_id,
         clientName: e.client_id ? clientNames.get(e.client_id) ?? "Unknown client" : "Internal / Admin",
         categoryName: e.category_id ? categoryNames.get(e.category_id) ?? "—" : "—",
+        engagementLabel: e.engagement_id ? engagementLabels[e.engagement_id] ?? "Cleanup engagement" : null,
         hours: days.map(() => null),
         notes: days.map(() => null),
       };
@@ -80,6 +86,7 @@ export function TimesheetGrid({
   todayIso,
   canSeeReport,
   locks,
+  engagementLabels,
 }: {
   monday: string;
   prevWeekHref: string;
@@ -92,12 +99,13 @@ export function TimesheetGrid({
   todayIso: string;
   canSeeReport: boolean;
   locks: { start: string; end: string }[];
+  engagementLabels: Record<string, string>;
 }) {
   const [, startTransition] = useTransition();
   const clientNames = useMemo(() => new Map(clients.map((c) => [c.id, c.name])), [clients]);
   const categoryNames = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
 
-  const [rows, setRows] = useState<GridRow[]>(() => buildRows(entries, days, clientNames, categoryNames));
+  const [rows, setRows] = useState<GridRow[]>(() => buildRows(entries, days, clientNames, categoryNames, engagementLabels));
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [quickClientId, setQuickClientId] = useState("");
   const [quickCategoryId, setQuickCategoryId] = useState("");
@@ -126,7 +134,7 @@ export function TimesheetGrid({
     if (defaultDayIndex < 0 || !quickClientId) return;
     const clientId = quickClientId === "internal" ? null : quickClientId;
     const categoryId = quickCategoryId || null;
-    const key = rowKey(clientId, categoryId);
+    const key = rowKey(clientId, categoryId, null);
     const alreadyThere = rows.some((r) => r.key === key);
     const note = quickNote.trim();
 
@@ -138,8 +146,10 @@ export function TimesheetGrid({
             key,
             clientId,
             categoryId,
+            engagementId: null,
             clientName: clientId ? clientNames.get(clientId) ?? "Unknown client" : "Internal / Admin",
             categoryName: categoryId ? categoryNames.get(categoryId) ?? "—" : "—",
+            engagementLabel: null,
             hours: days.map(() => null),
             notes: days.map((_, i) => (i === defaultDayIndex && note ? note : null)),
           },
@@ -184,6 +194,7 @@ export function TimesheetGrid({
         logTime({
           clientId: row.clientId,
           categoryId: row.categoryId,
+          engagementId: row.engagementId,
           entryDate: days[dayIndex].date,
           hours,
         }),
@@ -209,6 +220,7 @@ export function TimesheetGrid({
         logTime({
           clientId: row.clientId,
           categoryId: row.categoryId,
+          engagementId: row.engagementId,
           entryDate: days[dayIndex].date,
           note: next,
         }),
@@ -225,7 +237,7 @@ export function TimesheetGrid({
     }
     setRows((prev) => prev.filter((r) => r.key !== row.key));
     persist(
-      () => deleteRow(row.clientId, row.categoryId, monday),
+      () => deleteRow(row.clientId, row.categoryId, row.engagementId, monday),
       () => setRows((prev) => sortRows([...prev, row])),
     );
   }
@@ -355,7 +367,10 @@ export function TimesheetGrid({
                 <Fragment key={row.key}>
                   <tr className="border-b border-slate-100 last:border-0">
                     <td className="px-4 py-2 font-medium text-slate-900">{row.clientName}</td>
-                    <td className="px-2 py-2 text-xs text-slate-600">{row.categoryName}</td>
+                    <td className="px-2 py-2 text-xs text-slate-600">
+                      {row.categoryName}
+                      {row.engagementLabel && <div className="text-slate-400">{row.engagementLabel}</div>}
+                    </td>
                     {row.hours.map((h, i) => (
                       <td key={`${i}-${h ?? ""}`} className="px-1 py-2">
                         <input

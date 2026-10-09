@@ -43,7 +43,7 @@ export const MODULES: ModuleDef[] = [
   { key: "capacity_dashboard", label: "Capacity dashboard", href: "/capacity", live: false, access: "adminOnly" },
   { key: "calendar", label: "Calendar", href: "/calendar", live: false, access: "open" },
   { key: "stat_holiday_calculator", label: "Stat holiday calculator", href: "/stat-holiday", live: false, access: "open" },
-  { key: "cleanup_ops", label: "Cleanup Ops", href: "/cleanup-ops", live: false, access: "grantable" },
+  { key: "cleanup_ops", label: "Cleanup Ops", href: "/cleanup-ops", live: true, access: "grantable" },
   { key: "onboarding", label: "Onboarding", href: "/onboarding", live: false, access: "open" },
   { key: "settings_access", label: "Settings", href: "/settings/access", live: true, access: "adminOnly" },
 ];

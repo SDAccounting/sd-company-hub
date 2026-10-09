@@ -1,0 +1,141 @@
+import Link from "next/link";
+import { Fragment } from "react";
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import { getStaffAccess, canAccess } from "@/lib/access";
+import { STATUS_LABEL, STATUS_STYLE } from "@/lib/cleanup";
+import type { CleanupEngagement, EngagementStatus } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+
+interface EngagementRow extends CleanupEngagement {
+  clients: { display_name: string } | null;
+  staff: { full_name: string } | null;
+}
+
+interface Progress {
+  engagement_id: string;
+  total: number;
+  done: number;
+  blocked: number;
+}
+
+export default async function CleanupOpsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ show?: string }>;
+}) {
+  const access = await getStaffAccess();
+  if (!access.staff || !canAccess(access, "cleanup_ops")) redirect("/");
+
+  const { show } = await searchParams;
+  const showComplete = show === "all";
+
+  const supabase = await createClient();
+
+  let query = supabase
+    .from("cleanup_engagements")
+    .select("*, clients(display_name), staff:assigned_staff_id(full_name)")
+    .order("sort_order");
+  if (!showComplete) query = query.neq("status", "complete");
+  const { data: engagements } = await query.returns<EngagementRow[]>();
+
+  const { data: progress } = await supabase
+    .from("cleanup_engagement_progress")
+    .select("engagement_id, total, done, blocked")
+    .returns<Progress[]>();
+  const progressById = new Map((progress ?? []).map((p) => [p.engagement_id, p]));
+
+  const byClient = new Map<string, EngagementRow[]>();
+  for (const e of engagements ?? []) {
+    const name = e.clients?.display_name ?? "Unknown client";
+    byClient.set(name, [...(byClient.get(name) ?? []), e]);
+  }
+  const clientNames = [...byClient.keys()].sort((a, b) => a.localeCompare(b));
+
+  return (
+    <div>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-lg font-semibold text-slate-900">Cleanup Ops</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            One row per client per cleanup year. Hours logged on an engagement also land on your timesheet.
+          </p>
+        </div>
+        <Link
+          href={showComplete ? "/cleanup-ops" : "/cleanup-ops?show=all"}
+          className="text-sm text-slate-500 hover:text-slate-900"
+        >
+          {showComplete ? "Hide completed" : "Show completed"}
+        </Link>
+      </div>
+
+      <div className="mt-6 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-400">
+              <th className="px-4 py-3 font-medium">Client / Year</th>
+              <th className="px-3 py-3 font-medium">Engagement</th>
+              <th className="px-3 py-3 font-medium">Assigned</th>
+              <th className="px-3 py-3 font-medium">Status</th>
+              <th className="px-3 py-3 font-medium">Checklist</th>
+            </tr>
+          </thead>
+          <tbody>
+            {clientNames.map((name) => (
+              <Fragment key={name}>
+                {byClient.get(name)!.map((e, i) => {
+                  const p = progressById.get(e.id);
+                  const pct = p && p.total > 0 ? Math.round((p.done / p.total) * 100) : 0;
+                  return (
+                    <tr key={e.id} className={`border-slate-100 ${i === 0 ? "border-t-2 border-slate-200" : "border-t"}`}>
+                      <td className="px-4 py-3 align-top">
+                        {i === 0 && <div className="font-semibold text-slate-900">{name}</div>}
+                        <div className="text-xs text-slate-400">{e.period_label}</div>
+                      </td>
+                      <td className="px-3 py-3 align-top">
+                        <Link href={`/cleanup-ops/${e.id}`} className="text-slate-700 hover:text-slate-900">
+                          {e.scope_label || e.period_label}
+                        </Link>
+                      </td>
+                      <td className="px-3 py-3 align-top text-slate-600">{e.staff?.full_name ?? "—"}</td>
+                      <td className="px-3 py-3 align-top">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[e.status as EngagementStatus]}`}
+                        >
+                          {STATUS_LABEL[e.status as EngagementStatus]}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 align-top">
+                        {p ? (
+                          <div className="w-32">
+                            <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+                              <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />
+                            </div>
+                            <div className="mt-1 text-xs text-slate-400">
+                              {p.done}/{p.total}
+                              {p.blocked > 0 && <span className="ml-2 text-red-500">{p.blocked} blocked</span>}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-300">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </Fragment>
+            ))}
+            {clientNames.length === 0 && (
+              <tr>
+                <td colSpan={5} className="px-4 py-6 text-sm text-slate-500">
+                  No engagements yet. They appear here once the Cleanup Ops data has been imported.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

@@ -36,10 +36,22 @@ export default async function TimesheetPage({
 
   const { data: entries } = await supabase
     .from("time_entries")
-    .select("id, client_id, category_id, entry_date, hours, note")
+    .select("id, client_id, category_id, engagement_id, entry_date, hours, note")
     .eq("staff_id", access.staff.id)
     .gte("entry_date", days[0].date)
     .lte("entry_date", days[6].date);
+
+  const engagementIds = [...new Set((entries ?? []).map((e) => e.engagement_id).filter(Boolean))] as string[];
+  const { data: engagements } = engagementIds.length
+    ? await supabase
+        .from("cleanup_engagements")
+        .select("id, period_label, scope_label")
+        .in("id", engagementIds)
+        .returns<{ id: string; period_label: string; scope_label: string }[]>()
+    : { data: [] as { id: string; period_label: string; scope_label: string }[] };
+  const engagementLabels = Object.fromEntries(
+    (engagements ?? []).map((g) => [g.id, [g.period_label, g.scope_label].filter(Boolean).join(" · ")]),
+  );
 
   const { data: locks } = await supabase
     .from("timesheet_locks")
@@ -51,6 +63,7 @@ export default async function TimesheetPage({
   return (
     <TimesheetGrid
       key={monday}
+      engagementLabels={engagementLabels}
       locks={(locks ?? []).map((l) => ({ start: l.period_start, end: l.period_end }))}
       monday={monday}
       prevWeekHref={`/timesheet?week=${addWeeks(monday, -1)}`}

@@ -4,22 +4,35 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getStaffAccess } from "@/lib/access";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function matchRow(query: any, clientId: string | null, categoryId: string | null) {
-  const withClient = clientId === null ? query.is("client_id", null) : query.eq("client_id", clientId);
-  return categoryId === null ? withClient.is("category_id", null) : withClient.eq("category_id", categoryId);
+function matchRow(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  query: any,
+  clientId: string | null,
+  categoryId: string | null,
+  engagementId: string | null,
+) {
+  let q = clientId === null ? query.is("client_id", null) : query.eq("client_id", clientId);
+  q = categoryId === null ? q.is("category_id", null) : q.eq("category_id", categoryId);
+  return engagementId === null ? q.is("engagement_id", null) : q.eq("engagement_id", engagementId);
+}
+
+function revalidateAround(clientId: string | null, engagementId: string | null) {
+  revalidatePath("/timesheet");
+  if (clientId) revalidatePath(`/clients/${clientId}`);
+  if (engagementId) revalidatePath(`/cleanup-ops/${engagementId}`);
 }
 
 /**
  * Creates or updates the one entry for (this staff member, client, category,
- * date) — the natural key a single grid cell / quick-add / note edit maps
- * to. Omitted fields (hours, note) keep their existing value; a brand-new
- * row defaults hours to 0 so a quick-add with no hours yet still creates a
- * visible row.
+ * engagement, date) — the natural key a single grid cell / quick-add / note
+ * edit / cleanup-tracker hours form maps to. Omitted fields (hours, note)
+ * keep their existing value; a brand-new row defaults hours to 0 so a
+ * quick-add with no hours yet still creates a visible row.
  */
 export async function logTime(input: {
   clientId: string | null;
   categoryId: string | null;
+  engagementId?: string | null;
   entryDate: string;
   hours?: number;
   note?: string | null;
@@ -27,11 +40,13 @@ export async function logTime(input: {
   const access = await getStaffAccess();
   if (!access.staff) throw new Error("Not signed in");
   const supabase = await createClient();
+  const engagementId = input.engagementId ?? null;
 
   const existingResult = await matchRow(
     supabase.from("time_entries").select("id").eq("staff_id", access.staff.id).eq("entry_date", input.entryDate),
     input.clientId,
     input.categoryId,
+    engagementId,
   ).maybeSingle();
   const existing = existingResult.data as { id: string } | null;
 
@@ -48,6 +63,7 @@ export async function logTime(input: {
       staff_id: access.staff.id,
       client_id: input.clientId,
       category_id: input.categoryId,
+      engagement_id: engagementId,
       entry_date: input.entryDate,
       hours: input.hours ?? 0,
       note: input.note ?? null,
@@ -56,14 +72,14 @@ export async function logTime(input: {
 
   if (error) return { error: error.message };
 
-  revalidatePath("/timesheet");
-  if (input.clientId) revalidatePath(`/clients/${input.clientId}`);
+  revalidateAround(input.clientId, engagementId);
   return {};
 }
 
 export async function deleteRow(
   clientId: string | null,
   categoryId: string | null,
+  engagementId: string | null,
   mondayISO: string,
 ): Promise<{ error?: string }> {
   const access = await getStaffAccess();
@@ -82,11 +98,11 @@ export async function deleteRow(
       .lte("entry_date", weekEnd.toISOString().slice(0, 10)),
     clientId,
     categoryId,
+    engagementId,
   );
 
   if (error) return { error: error.message as string };
 
-  revalidatePath("/timesheet");
-  if (clientId) revalidatePath(`/clients/${clientId}`);
+  revalidateAround(clientId, engagementId);
   return {};
 }

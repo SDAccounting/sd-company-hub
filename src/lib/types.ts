@@ -149,6 +149,58 @@ export interface CloseChecklistTemplateItem {
   sort_order: number;
 }
 
+export type EngagementStatus = "not_started" | "in_progress" | "waiting_on_client" | "on_hold" | "complete";
+
+export type CleanupAccountKind =
+  | "bank"
+  | "credit_card"
+  | "loan"
+  | "line_of_credit"
+  | "hst"
+  | "payroll"
+  | "wsib"
+  | "corporate_tax";
+
+export interface CleanupEngagement {
+  id: string;
+  client_id: string;
+  period_label: string;
+  scope_label: string;
+  period_start: string | null;
+  period_end: string | null;
+  sort_order: number;
+  assigned_staff_id: string | null;
+  status: EngagementStatus;
+  work_started_on: string | null;
+  work_completed_on: string | null;
+  notes: string | null;
+  ignition_proposal_slug: string | null;
+  ignition_proposal_ref: string | null;
+}
+
+export interface CleanupAccount {
+  id: string;
+  engagement_id: string;
+  kind: CleanupAccountKind;
+  name: string;
+  sort_order: number;
+}
+
+export interface CleanupChecklistItem {
+  id: string;
+  engagement_id: string;
+  account_id: string | null;
+  phase: string;
+  title: string;
+  sort_order: number;
+  admin_only: boolean;
+  is_done: boolean;
+  is_blocked: boolean;
+  done_at: string | null;
+  done_by: string | null;
+  note: string | null;
+}
+
 export interface TimesheetCategory {
   id: string;
   name: string;
@@ -170,6 +222,7 @@ export interface TimeEntry {
   staff_id: string;
   client_id: string | null;
   category_id: string | null;
+  engagement_id: string | null;
   entry_date: string;
   hours: number;
   note: string | null;
