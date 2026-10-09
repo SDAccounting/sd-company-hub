@@ -8,10 +8,12 @@ export function ChecklistRow({
   item,
   engagementId,
   doneByName,
+  accountName,
 }: {
   item: CleanupChecklistItem;
   engagementId: string;
   doneByName: string | null;
+  accountName: string | null;
 }) {
   const [pending, startTransition] = useTransition();
   const [noteOpen, setNoteOpen] = useState(false);
@@ -41,6 +43,9 @@ export function ChecklistRow({
           }`}
         >
           {item.title}
+          {accountName && (
+            <span className="ml-2 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] text-blue-600">{accountName}</span>
+          )}
           {item.admin_only && (
             <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] uppercase text-slate-400">admin</span>
           )}
@@ -63,9 +68,9 @@ export function ChecklistRow({
         <button
           onClick={() => setNoteOpen((v) => !v)}
           title={item.note ? "Has a note" : "Add a note"}
-          className={`text-xs ${item.note ? "text-amber-600" : "text-slate-300 hover:text-slate-500"}`}
+          className={`text-xs ${item.note ? "font-medium text-amber-600" : "text-slate-400 hover:text-slate-700"}`}
         >
-          📝
+          Note
         </button>
       </div>
       {noteOpen && (

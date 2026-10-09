@@ -54,6 +54,44 @@ export async function setChecklistNote(itemId: string, engagementId: string, not
   return {};
 }
 
+export async function addChecklistStep(
+  engagementId: string,
+  phase: string,
+  title: string,
+): Promise<{ error?: string }> {
+  await requireCleanupAccess();
+  if (!title.trim()) return { error: "Enter a step name." };
+  const supabase = await createClient();
+
+  const { data: last } = await supabase
+    .from("cleanup_checklist_items")
+    .select("sort_order")
+    .eq("engagement_id", engagementId)
+    .order("sort_order", { ascending: false })
+    .limit(1)
+    .maybeSingle<{ sort_order: number }>();
+
+  const { error } = await supabase.from("cleanup_checklist_items").insert({
+    engagement_id: engagementId,
+    phase,
+    title: title.trim(),
+    sort_order: (last?.sort_order ?? 0) + 1,
+  });
+  if (error) return { error: error.message };
+  revalidateEngagement(engagementId);
+  return {};
+}
+
+export async function deleteWorkLogEntry(entryId: string, engagementId: string): Promise<{ error?: string }> {
+  await requireCleanupAccess();
+  const supabase = await createClient();
+  const { error } = await supabase.from("time_entries").delete().eq("id", entryId);
+  if (error) return { error: error.message };
+  revalidateEngagement(engagementId);
+  revalidatePath("/timesheet");
+  return {};
+}
+
 export async function setEngagementStatus(engagementId: string, status: EngagementStatus) {
   await requireCleanupAccess();
   const supabase = await createClient();
