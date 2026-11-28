@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getStaffAccess } from "@/lib/access";
 import { SettingsNav } from "../settings-nav";
-import { LockForm } from "./lock-form";
+import { LockForm, LockNextForm } from "./lock-form";
 import { UnlockButton } from "./unlock-button";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +16,9 @@ interface LockRow {
   staff: { full_name: string } | null;
 }
 
-function dayAfter(iso: string) {
+function addDays(iso: string, days: number) {
   const d = new Date(iso);
-  d.setUTCDate(d.getUTCDate() + 1);
+  d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
 
@@ -36,7 +36,7 @@ export default async function TimesheetLocksPage() {
     .returns<LockRow[]>();
 
   const latestEnd = (locks ?? []).reduce((max, l) => (l.period_end > max ? l.period_end : max), "");
-  const suggestedStart = latestEnd ? dayAfter(latestEnd) : "";
+  const suggestedStart = latestEnd ? addDays(latestEnd, 1) : "";
 
   return (
     <div>
@@ -68,6 +68,7 @@ export default async function TimesheetLocksPage() {
             <li className="px-4 py-6 text-sm text-slate-500">No periods locked yet.</li>
           )}
         </ul>
+        {suggestedStart && <LockNextForm start={suggestedStart} end={addDays(suggestedStart, 13)} />}
         <LockForm suggestedStart={suggestedStart} />
       </div>
     </div>
