@@ -9,9 +9,9 @@ export const dynamic = "force-dynamic";
 export default async function TimesheetPage({
   searchParams,
 }: {
-  searchParams: Promise<{ week?: string }>;
+  searchParams: Promise<{ week?: string; staff?: string }>;
 }) {
-  const { week } = await searchParams;
+  const { week, staff: staffParam } = await searchParams;
   const monday = week && /^\d{4}-\d{2}-\d{2}$/.test(week) ? week : mondayOf(new Date());
   const days = weekDays(monday);
 
@@ -19,6 +19,23 @@ export default async function TimesheetPage({
   if (!access.staff) return null;
 
   const supabase = await createClient();
+
+  // Admins and managers can look at anyone's timesheet (read-only here).
+  // Everyone else is always pinned to their own, whatever the URL says.
+  const canViewOthers = access.staff.role === "admin" || access.staff.role === "manager";
+  const { data: staffList } = canViewOthers
+    ? await supabase
+        .from("staff")
+        .select("id, full_name, active")
+        .order("full_name")
+        .returns<{ id: string; full_name: string; active: boolean }[]>()
+    : { data: null };
+  const viewed =
+    canViewOthers && staffParam && staffParam !== access.staff.id
+      ? (staffList ?? []).find((s) => s.id === staffParam) ?? null
+      : null;
+  const targetStaffId = viewed?.id ?? access.staff.id;
+  const weekHref = (w: string) => `/timesheet?week=${w}${viewed ? `&staff=${viewed.id}` : ""}`;
 
   const { data: clients } = await supabase
     .from("clients")
@@ -30,14 +47,13 @@ export default async function TimesheetPage({
   const { data: categories } = await supabase
     .from("timesheet_categories")
     .select("id, name, active, created_at")
-    .eq("active", true)
     .order("name")
     .returns<TimesheetCategory[]>();
 
   const { data: entries } = await supabase
     .from("time_entries")
     .select("id, client_id, category_id, engagement_id, entry_date, hours, note")
-    .eq("staff_id", access.staff.id)
+    .eq("staff_id", targetStaffId)
     .gte("entry_date", days[0].date)
     .lte("entry_date", days[6].date);
 
@@ -62,16 +78,25 @@ export default async function TimesheetPage({
 
   return (
     <TimesheetGrid
-      key={monday}
+      key={`${monday}-${targetStaffId}`}
       engagementLabels={engagementLabels}
       locks={(locks ?? []).map((l) => ({ start: l.period_start, end: l.period_end }))}
       monday={monday}
-      prevWeekHref={`/timesheet?week=${addWeeks(monday, -1)}`}
-      nextWeekHref={`/timesheet?week=${addWeeks(monday, 1)}`}
+      prevWeekHref={weekHref(addWeeks(monday, -1))}
+      nextWeekHref={weekHref(addWeeks(monday, 1))}
       weekLabel={formatWeekLabel(monday)}
       days={days}
+      viewingName={viewed?.full_name ?? null}
+      staffOptions={
+        canViewOthers
+          ? (staffList ?? [])
+              .filter((s) => s.id !== access.staff!.id)
+              .map((s) => ({ id: s.id, name: s.full_name, active: s.active }))
+          : null
+      }
+      selectedStaffId={viewed?.id ?? ""}
       clients={(clients ?? []).map((c) => ({ id: c.id, name: c.display_name }))}
-      categories={(categories ?? []).map((c) => ({ id: c.id, name: c.name }))}
+      categories={(categories ?? []).map((c) => ({ id: c.id, name: c.name, active: c.active }))}
       entries={entries ?? []}
       todayIso={todayISO()}
       canSeeReport={access.staff.role === "admin" || access.staff.role === "manager"}
