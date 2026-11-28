@@ -9,6 +9,7 @@ import { ChecklistRow } from "./checklist-row";
 import { HoursForm } from "./hours-form";
 import { AddStepForm } from "./add-step-form";
 import { AddAccountForm } from "./add-account-form";
+import { DeleteEngagement } from "./delete-engagement";
 import { DeleteEntryButton } from "./delete-entry-button";
 
 export const dynamic = "force-dynamic";
@@ -283,6 +284,18 @@ export default async function EngagementPage({
           </div>
         )}
       </div>
+
+      {access.staff.role === "admin" && (
+        <div className="pt-4">
+          <DeleteEngagement
+            engagementId={engagement.id}
+            title={`${engagement.clients.display_name} · ${engagement.period_label}`}
+            hoursCount={entries.length}
+            hoursTotal={totalHours}
+            stepCount={allItems.length}
+          />
+        </div>
+      )}
     </div>
   );
 }

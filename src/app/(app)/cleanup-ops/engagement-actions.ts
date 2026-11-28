@@ -151,3 +151,28 @@ export async function addAccount(
   revalidatePath("/cleanup-ops");
   return {};
 }
+
+/**
+ * Permanently deletes an engagement with its accounts and checklist steps.
+ * Hours logged on it are either deleted too, or kept on the timesheets with
+ * the engagement tag removed. A locked pay period blocks changes to its
+ * hours, which blocks the delete too (unlock the period first).
+ */
+export async function deleteEngagement(engagementId: string, deleteHours: boolean): Promise<{ error?: string }> {
+  const access = await getStaffAccess();
+  if (!access.staff || access.staff.role !== "admin") return { error: "Only admins can delete engagements." };
+
+  const supabase = await createClient();
+
+  if (deleteHours) {
+    const { error } = await supabase.from("time_entries").delete().eq("engagement_id", engagementId);
+    if (error) return { error: error.message };
+  }
+
+  const { error } = await supabase.from("cleanup_engagements").delete().eq("id", engagementId);
+  if (error) return { error: error.message };
+
+  revalidatePath("/cleanup-ops");
+  revalidatePath("/timesheet");
+  redirect("/cleanup-ops");
+}
