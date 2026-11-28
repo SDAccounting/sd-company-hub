@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { signOut } from "@/app/login/actions";
 import { getStaffAccess, accessibleModules } from "@/lib/access";
 
@@ -31,6 +32,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </div>
     );
   }
+
+  // Handed-out temporary passwords must be replaced before anything else.
+  // /auth/set-password lives outside this layout, so there's no redirect loop.
+  if (access.mustChangePassword) redirect("/auth/set-password");
 
   const modules = accessibleModules(access);
 
@@ -72,7 +77,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <span className="mt-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs uppercase tracking-wide text-slate-500">
             {access.staff.role}
           </span>
-          <form action={signOut} className="mt-2">
+          <Link href="/auth/set-password" className="mt-2 block text-slate-500 hover:text-slate-900">
+            Change password
+          </Link>
+          <form action={signOut} className="mt-1">
             <button type="submit" className="text-slate-500 hover:text-slate-900">
               Sign out
             </button>

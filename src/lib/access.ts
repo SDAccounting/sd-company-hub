@@ -6,6 +6,8 @@ import type { Staff } from "@/lib/types";
 export interface StaffAccess {
   staff: Staff | null;
   grantedKeys: Set<ModuleKey>;
+  /** True while the person is still on a temporary password an admin handed out. */
+  mustChangePassword: boolean;
 }
 
 /**
@@ -18,7 +20,9 @@ export const getStaffAccess = cache(async (): Promise<StaffAccess> => {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) return { staff: null, grantedKeys: new Set() };
+  if (!user) return { staff: null, grantedKeys: new Set(), mustChangePassword: false };
+
+  const mustChangePassword = user.user_metadata?.must_change_password === true;
 
   const { data: staff } = await supabase
     .from("staff")
@@ -26,7 +30,7 @@ export const getStaffAccess = cache(async (): Promise<StaffAccess> => {
     .eq("auth_user_id", user.id)
     .maybeSingle<Staff>();
 
-  if (!staff) return { staff: null, grantedKeys: new Set() };
+  if (!staff) return { staff: null, grantedKeys: new Set(), mustChangePassword };
 
   const { data: grants } = await supabase
     .from("module_access")
@@ -36,6 +40,7 @@ export const getStaffAccess = cache(async (): Promise<StaffAccess> => {
   return {
     staff,
     grantedKeys: new Set((grants ?? []).map((g) => g.module_key as ModuleKey)),
+    mustChangePassword,
   };
 });
 

@@ -25,7 +25,10 @@ export async function setPassword(_prevState: unknown, formData: FormData) {
     return { error: "Your invite link has expired. Ask an admin to resend it." };
   }
 
-  const { error } = await supabase.auth.updateUser({ password });
+  const { error } = await supabase.auth.updateUser({
+    password,
+    data: { must_change_password: false },
+  });
   if (error) {
     return { error: error.message };
   }
