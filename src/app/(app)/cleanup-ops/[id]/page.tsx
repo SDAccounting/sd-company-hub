@@ -8,6 +8,7 @@ import { EngagementControls } from "./engagement-controls";
 import { ChecklistRow } from "./checklist-row";
 import { HoursForm } from "./hours-form";
 import { AddStepForm } from "./add-step-form";
+import { AddAccountForm } from "./add-account-form";
 import { DeleteEntryButton } from "./delete-entry-button";
 
 export const dynamic = "force-dynamic";
@@ -112,8 +113,10 @@ export default async function EngagementPage({
   const visibleEntries = showAllLog ? entries : entries.slice(0, LOG_PREVIEW);
   const seesAllHours = access.staff.role === "admin" || access.staff.role === "manager";
 
-  // Phases in the order their first step appears.
-  const phases = Array.from(new Set(allItems.map((i) => i.phase)));
+  // Phases in numeric order ("1. Intake", "2. Opening Balances", ...); any
+  // without a leading number keep the order their first step appears.
+  const phaseNumber = (p: string) => Number(/^\s*(\d+)/.exec(p)?.[1] ?? Number.MAX_SAFE_INTEGER);
+  const phases = Array.from(new Set(allItems.map((i) => i.phase))).sort((a, b) => phaseNumber(a) - phaseNumber(b));
   const basePath = `/cleanup-ops/${engagement.id}`;
 
   return (
@@ -209,25 +212,28 @@ export default async function EngagementPage({
         </ul>
       </div>
 
-      {(accounts ?? []).length > 0 && (
-        <details className="rounded-xl border border-slate-200 bg-white">
+      {(
+        <details open={(accounts ?? []).length === 0} className="rounded-xl border border-slate-200 bg-white">
           <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3">
             <span>
               <span className="text-sm font-semibold text-slate-900">Accounts to work</span>
               <span className="ml-2 text-xs text-slate-400">
-                {accounts!.length} on this year. Each one has its own intake, categorization and reconciliation steps below.
+                {(accounts ?? []).length} on this year. Each one has its own intake, categorization and reconciliation steps below.
               </span>
             </span>
-            <span className="text-xs text-slate-400">Show {accounts!.length}</span>
+            <span className="text-xs text-slate-400">Show {(accounts ?? []).length}</span>
           </summary>
           <ul className="divide-y divide-slate-100 border-t border-slate-100">
-            {accounts!.map((a) => (
+            {(accounts ?? []).map((a) => (
               <li key={a.id} className="flex items-center justify-between px-4 py-2.5 text-sm">
                 <span className="text-slate-900">{a.name}</span>
                 <span className="text-xs text-slate-400">{ACCOUNT_KIND_LABEL[a.kind]}</span>
               </li>
             ))}
           </ul>
+          <div className="border-t border-slate-100">
+            <AddAccountForm engagementId={engagement.id} />
+          </div>
         </details>
       )}
 

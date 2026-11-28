@@ -62,12 +62,22 @@ export default async function CleanupOpsPage({
             One row per client per cleanup year. Hours logged on an engagement also land on your timesheet.
           </p>
         </div>
-        <Link
-          href={showComplete ? "/cleanup-ops" : "/cleanup-ops?show=all"}
-          className="text-sm text-slate-500 hover:text-slate-900"
-        >
-          {showComplete ? "Hide completed" : "Show completed"}
-        </Link>
+        <div className="flex items-center gap-4">
+          <Link
+            href={showComplete ? "/cleanup-ops" : "/cleanup-ops?show=all"}
+            className="text-sm text-slate-500 hover:text-slate-900"
+          >
+            {showComplete ? "Hide completed" : "Show completed"}
+          </Link>
+          {access.staff.role === "admin" && (
+            <Link
+              href="/cleanup-ops/new"
+              className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800"
+            >
+              Add engagement
+            </Link>
+          )}
+        </div>
       </div>
 
       <div className="mt-6 overflow-x-auto rounded-xl border border-slate-200 bg-white">
