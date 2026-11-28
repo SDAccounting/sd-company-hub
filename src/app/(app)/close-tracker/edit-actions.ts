@@ -1,0 +1,115 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase/server";
+import { CLOSE_PHASES, type DueBasis, type Frequency, type TaskRole } from "@/lib/close-schedule";
+
+export type TaskScope =
+  | { kind: "template" }
+  | { kind: "extra"; clientId: string }
+  | { kind: "close"; closeId: string; clientId: string };
+
+export interface TaskInput {
+  phase: string;
+  title: string;
+  frequency: Frequency;
+  only_months: number[] | null;
+  anchor_date: string | null;
+  once_month: string | null;
+  role: TaskRole;
+  due_basis: DueBasis | null;
+  due_offset_days: number;
+  due_date: string | null; // only for a started close
+  how_to: string | null;
+  claude_skill: string | null;
+}
+
+type Result = { error?: string };
+
+const TABLE = {
+  template: "close_checklist_template_items",
+  extra: "client_close_extra_tasks",
+  close: "close_checklist_items",
+} as const;
+
+async function defaultTemplateId(supabase: Awaited<ReturnType<typeof createClient>>) {
+  const { data } = await supabase.from("close_checklist_templates").select("id").eq("is_default", true).maybeSingle();
+  return data?.id as string | undefined;
+}
+
+function ownerColumn(scope: TaskScope, templateId?: string): [string, string] {
+  if (scope.kind === "template") return ["template_id", templateId ?? ""];
+  if (scope.kind === "extra") return ["client_id", scope.clientId];
+  return ["close_id", scope.closeId];
+}
+
+function refresh(scope: TaskScope) {
+  revalidatePath("/close-tracker", "layout");
+  if (scope.kind !== "template") revalidatePath(`/close-tracker/${scope.clientId}`);
+}
+
+export async function saveTask(scope: TaskScope, id: string | null, input: TaskInput): Promise<Result> {
+  const title = input.title.trim();
+  if (!title) return { error: "Give the task a name." };
+  const supabase = await createClient();
+  const table = TABLE[scope.kind];
+  const templateId = scope.kind === "template" ? await defaultTemplateId(supabase) : undefined;
+  if (scope.kind === "template" && !templateId) return { error: "No default template found." };
+
+  const common = { role: input.role, how_to: input.how_to?.trim() || null, claude_skill: input.claude_skill || null };
+  const schedule =
+    scope.kind === "close"
+      ? { ...common, due_date: input.due_date || null }
+      : {
+          ...common,
+          due_basis: input.due_basis || null,
+          due_offset_days: Number.isFinite(input.due_offset_days) ? input.due_offset_days : 0,
+          frequency: input.frequency,
+          only_months: input.only_months && input.only_months.length > 0 ? input.only_months : null,
+          anchor_date: input.anchor_date || null,
+          once_month: input.once_month || null,
+        };
+
+  // New task goes at the end of its phase; a task moved to another phase does too.
+  let existingPhase: string | null = null;
+  if (id) {
+    const { data } = await supabase.from(table).select("phase").eq("id", id).maybeSingle();
+    existingPhase = data?.phase ?? null;
+  }
+  let sortOrder: number | undefined;
+  if (!id || existingPhase !== input.phase) {
+    const [ownerCol, ownerVal] = ownerColumn(scope, templateId);
+    const { data: rows } = await supabase
+      .from(table)
+      .select("sort_order")
+      .eq("phase", input.phase)
+      .eq(ownerCol, ownerVal)
+      .order("sort_order", { ascending: false })
+      .limit(1);
+    const fallback = CLOSE_PHASES.find((p) => p.name === input.phase)?.start ?? 900;
+    sortOrder = rows && rows.length > 0 ? rows[0].sort_order + 10 : fallback;
+  }
+
+  if (id) {
+    const { error } = await supabase
+      .from(table)
+      .update({ phase: input.phase, title, ...schedule, ...(sortOrder !== undefined ? { sort_order: sortOrder } : {}) })
+      .eq("id", id);
+    if (error) return { error: error.message };
+  } else {
+    const owner =
+      scope.kind === "template" ? { template_id: templateId } : scope.kind === "extra" ? { client_id: scope.clientId } : { close_id: scope.closeId };
+    const { error } = await supabase.from(table).insert({ ...owner, phase: input.phase, title, sort_order: sortOrder, ...schedule });
+    if (error) return { error: error.message };
+  }
+  refresh(scope);
+  return {};
+}
+
+export async function deleteTask(scope: TaskScope, id: string): Promise<Result> {
+  const supabase = await createClient();
+  const { error } = await supabase.from(TABLE[scope.kind]).delete().eq("id", id);
+  if (error) return { error: error.message };
+  refresh(scope);
+  return {};
+}

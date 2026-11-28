@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { currentMonthDate, formatMonthLabel } from "@/lib/close-tracker";
+import { closeMonthDate, formatMonthLabel } from "@/lib/close-tracker";
 import type { Client, ClientClose, CloseChecklistItem } from "@/lib/types";
 import { StartCloseButton } from "./start-close-button";
 
 export const dynamic = "force-dynamic";
+
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const STATUS_LABEL: Record<string, string> = {
   not_started: "Not started",
@@ -20,15 +22,16 @@ const STATUS_STYLE: Record<string, string> = {
 
 export default async function CloseTrackerPage() {
   const supabase = await createClient();
-  const monthDate = currentMonthDate();
+  const monthDate = closeMonthDate();
   const monthLabel = formatMonthLabel(monthDate);
 
   const { data: clients } = await supabase
     .from("clients")
-    .select("id, display_name")
+    .select("id, display_name, service_level, year_end")
     .eq("status", "active")
+    .eq("in_close_tracker", true)
     .order("display_name")
-    .returns<Pick<Client, "id" | "display_name">[]>();
+    .returns<Pick<Client, "id" | "display_name" | "service_level" | "year_end">[]>();
 
   const { data: closes } = await supabase
     .from("client_closes")
@@ -56,8 +59,18 @@ export default async function CloseTrackerPage() {
 
   return (
     <div>
-      <h1 className="text-lg font-semibold text-slate-900">Close Tracker</h1>
-      <p className="mt-1 text-sm text-slate-500">{monthLabel} close, all active clients.</p>
+      <div className="flex items-start justify-between">
+        <div>
+          <h1 className="text-lg font-semibold text-slate-900">Close Tracker</h1>
+          <p className="mt-1 text-sm text-slate-500">{monthLabel} close, pilot clients.</p>
+        </div>
+        <Link
+          href="/close-tracker/template"
+          className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+        >
+          Master checklist
+        </Link>
+      </div>
 
       <ul className="mt-6 divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
         {clients?.map((client) => {
@@ -88,8 +101,13 @@ export default async function CloseTrackerPage() {
                   >
                     {STATUS_LABEL[close.status]}
                   </span>
+                ) : client.service_level === "year_end_only" && client.year_end && client.year_end.slice(0, 2) !== monthDate.slice(5, 7) ? (
+                  <span className="text-xs text-slate-400">Year-end only · closes in {MONTH_SHORT[Number(client.year_end.slice(0, 2)) - 1]}</span>
                 ) : (
                   <StartCloseButton clientId={client.id} />
+                )}
+                {client.service_level === "year_end_only" && (
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">Year-end only</span>
                 )}
               </div>
             </li>

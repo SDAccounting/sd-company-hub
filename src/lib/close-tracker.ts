@@ -2,10 +2,14 @@ import type { Client } from "./types";
 
 const MONTH_FORMATTER = new Intl.DateTimeFormat("en-CA", { month: "long", year: "numeric" });
 
-/** First of the current month, as a YYYY-MM-01 date string. */
-export function currentMonthDate(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+/**
+ * The month a close is FOR, as YYYY-MM-01: the previous calendar month.
+ * Statements dated in October are categorized and closed in November, so in
+ * November the close being worked is October's.
+ */
+export function closeMonthDate(now: Date = new Date()): string {
+  const d = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
 }
 
 export function formatMonthLabel(monthDate: string): string {

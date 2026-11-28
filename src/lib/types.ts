@@ -39,8 +39,16 @@ export interface Client {
   year_end: string | null; // stored as MM-DD
   accounting_software: string | null;
   qbo_realm_id: string | null;
-  billing_rate: number | null;
-  billing_frequency: string | null;
+  accountant_firm: string | null;
+  accountant_name: string | null;
+  accountant_phone: string | null;
+  accountant_email: string | null;
+  preparer_name: string | null;
+  reviewer_name: string | null;
+  preparer_staff_id: string | null;
+  reviewer_staff_id: string | null;
+  service_level: "monthly" | "year_end_only";
+  in_close_tracker: boolean;
   reporting_frequency: string | null;
   primary_staff_id: string | null;
   close_checklist_template_id: string | null;
@@ -88,6 +96,14 @@ export interface ClientFinancialAccount {
   active: boolean;
   sort_order: number;
   notes: string | null;
+  statement_source: "bank_feed" | "we_fetch" | "client_sends" | "platform" | "other";
+  statement_day: number | null;
+  categorize_day: number | null;
+  close_day: number | null;
+  provided_by_staff_id: string | null;
+  how_to: string | null;
+  claude_skill: string | null;
+  source_url: string | null;
   created_at: string;
 }
 
@@ -126,6 +142,10 @@ export interface CloseChecklistItem {
   title: string;
   sort_order: number;
   is_done: boolean;
+  role: "preparer" | "reviewer";
+  due_date: string | null;
+  how_to: string | null;
+  claude_skill: string | null;
   done_by: string | null;
   done_at: string | null;
   note: string | null;

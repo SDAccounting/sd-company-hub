@@ -20,7 +20,10 @@ const TEXT_FIELDS = [
   "eht_number",
   "year_end",
   "accounting_software",
-  "billing_frequency",
+  "accountant_firm",
+  "accountant_name",
+  "accountant_phone",
+  "accountant_email",
   "reporting_frequency",
   "payroll_frequency",
   "payroll_platform",
@@ -41,13 +44,33 @@ export async function updateClient(clientId: string, formData: FormData) {
   update.status = String(formData.get("status") ?? "active") as ClientStatus;
   update.runs_payroll = formData.get("runs_payroll") === "on";
 
-  const rate = String(formData.get("billing_rate") ?? "").trim();
-  update.billing_rate = rate === "" ? null : Number(rate);
+  update.service_level = String(formData.get("service_level") ?? "monthly") === "year_end_only" ? "year_end_only" : "monthly";
+  update.in_close_tracker = formData.get("in_close_tracker") === "on";
+
+  const { data: staffRows } = await supabase.from("staff").select("id, full_name").eq("active", true);
+  const nameOf = (id: string) => staffRows?.find((s) => s.id === id)?.full_name ?? null;
+  for (const role of ["preparer", "reviewer"] as const) {
+    const id = String(formData.get(`${role}_staff_id`) ?? "");
+    update[`${role}_staff_id`] = id || null;
+    if (id) update[`${role}_name`] = nameOf(id);
+  }
 
   const { error } = await supabase.from("clients").update(update).eq("id", clientId);
 
   if (error) {
     throw new Error(`Couldn't save client: ${error.message}`);
+  }
+
+  // Billing rate: only admins/managers see or change it (the table's access rules enforce this).
+  if (formData.has("billing_rate")) {
+    const rate = String(formData.get("billing_rate") ?? "").trim();
+    const { error: billingError } = await supabase.from("client_billing").upsert({
+      client_id: clientId,
+      billing_rate: rate === "" ? null : Number(rate),
+      billing_frequency: String(formData.get("billing_frequency") ?? "").trim() || null,
+      updated_at: new Date().toISOString(),
+    });
+    if (billingError) throw new Error(`Couldn't save billing: ${billingError.message}`);
   }
 
   revalidatePath(`/clients/${clientId}`);

@@ -65,13 +65,36 @@ console.log(COMMIT ? "== REAL RUN (writing to the Hub) ==" : "== DRY RUN (nothin
 // ---- Load everything ----
 const oldStaff = await fetchAll(old, "staff");
 const oldClients = await fetchAll(old, "clients");
-const oldEngagements = await fetchAll(old, "engagements");
-const oldAccounts = await fetchAll(old, "engagement_accounts");
+let oldEngagements = await fetchAll(old, "engagements");
+let oldAccounts = await fetchAll(old, "engagement_accounts");
 const oldTemplates = await fetchAll(old, "checklist_templates");
 const oldTemplateItems = await fetchAll(old, "checklist_template_items");
 const oldSpecs = await fetchAll(old, "account_task_specs");
-const oldItems = await fetchAll(old, "checklist_items");
-const oldHours = await fetchAll(old, "hours_entries");
+let oldItems = await fetchAll(old, "checklist_items");
+let oldHours = await fetchAll(old, "hours_entries");
+
+// Clients whose Cleanup Ops data is now maintained in the Hub itself (finished
+// in the Hub, hours combined by hand). Their engagements, accounts, checklist
+// steps and hours are NEVER copied again, so a catch-up run can't overwrite
+// the Hub edits. Names are matched against the OLD app's client names.
+const FROZEN_CLIENT_NAMES = ["rc labelle enterprises"];
+{
+  const frozenClientIds = new Set(
+    oldClients.filter((c) => FROZEN_CLIENT_NAMES.includes(norm(c.name))).map((c) => c.id),
+  );
+  const frozenEngagementIds = new Set(
+    oldEngagements.filter((e) => frozenClientIds.has(e.client_id)).map((e) => e.id),
+  );
+  if (frozenEngagementIds.size > 0) {
+    oldEngagements = oldEngagements.filter((e) => !frozenEngagementIds.has(e.id));
+    oldAccounts = oldAccounts.filter((a) => !frozenEngagementIds.has(a.engagement_id));
+    oldItems = oldItems.filter((i) => !frozenEngagementIds.has(i.engagement_id));
+    oldHours = oldHours.filter((h) => !frozenEngagementIds.has(h.engagement_id));
+    issues.push(
+      `Frozen (edited in the Hub, not copied): ${frozenEngagementIds.size} engagement(s) for ${[...FROZEN_CLIENT_NAMES].join(", ")}.`,
+    );
+  }
+}
 
 const hubStaff = await fetchAll(hub, "staff", "id, email, role, full_name");
 const hubClients = await fetchAll(hub, "clients", "id, display_name, legal_name");

@@ -39,7 +39,7 @@ export const MODULES: ModuleDef[] = [
   { key: "close_tracker", label: "Close Tracker", href: "/close-tracker", live: true, access: "open" },
   { key: "timesheet", label: "Timesheet", href: "/timesheet", live: true, access: "open" },
   { key: "tax_remittance", label: "Tax remittance tracker", href: "/tax-remittance", live: false, access: "open" },
-  { key: "task_tracker", label: "Task tracker", href: "/tasks", live: false, access: "open" },
+  { key: "task_tracker", label: "Task tracker", href: "/tasks", live: true, access: "open" },
   { key: "capacity_dashboard", label: "Capacity dashboard", href: "/capacity", live: false, access: "adminOnly" },
   { key: "calendar", label: "Calendar", href: "/calendar", live: false, access: "open" },
   { key: "stat_holiday_calculator", label: "Stat holiday calculator", href: "/stat-holiday", live: false, access: "open" },

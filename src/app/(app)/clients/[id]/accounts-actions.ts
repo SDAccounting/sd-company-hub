@@ -49,3 +49,37 @@ export async function deleteFinancialAccount(clientId: string, accountId: string
   await supabase.from("client_financial_accounts").delete().eq("id", accountId);
   revalidatePath(`/clients/${clientId}`);
 }
+
+export async function updateAccountStatement(
+  clientId: string,
+  accountId: string,
+  input: {
+    statement_source: "bank_feed" | "we_fetch" | "client_sends" | "platform" | "other";
+    statement_day: number | null;
+    categorize_day: number | null;
+    close_day: number | null;
+    provided_by_staff_id: string | null;
+    how_to: string | null;
+    claude_skill: string | null;
+    source_url: string | null;
+  },
+): Promise<{ error?: string }> {
+  const supabase = await createClient();
+  const day = (n: number | null) => (n && n >= 1 && n <= 31 ? Math.round(n) : null);
+  const { error } = await supabase
+    .from("client_financial_accounts")
+    .update({
+      statement_source: input.statement_source,
+      statement_day: day(input.statement_day),
+      categorize_day: day(input.categorize_day),
+      close_day: day(input.close_day),
+      provided_by_staff_id: input.provided_by_staff_id || null,
+      how_to: input.how_to?.trim() || null,
+      claude_skill: input.claude_skill || null,
+      source_url: input.source_url?.trim() || null,
+    })
+    .eq("id", accountId);
+  if (error) return { error: error.message };
+  revalidatePath(`/clients/${clientId}`);
+  return {};
+}

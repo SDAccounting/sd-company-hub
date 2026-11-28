@@ -5,6 +5,8 @@ import type { Client, ClientFinancialAccount, ClientTaxAccount } from "@/lib/typ
 import { Card, Field, EmptyState } from "./card";
 import { Tabs } from "./tabs";
 import { ClientTimesheet } from "./client-timesheet";
+import { AccountStatementForm } from "./account-statement-form";
+import { ordinal } from "@/lib/close-schedule";
 import {
   addTaxAccount,
   deleteTaxAccount,
@@ -88,6 +90,19 @@ export default async function ClientDetailPage({
     .order("sort_order")
     .returns<ClientFinancialAccount[]>();
 
+  const { data: staffRows } = await supabase
+    .from("staff")
+    .select("id, full_name")
+    .eq("active", true)
+    .order("full_name")
+    .returns<{ id: string; full_name: string }[]>();
+  // Billing rate lives in its own table that only admins/managers can read;
+  // for everyone else this simply comes back empty.
+  const { data: billing } = await supabase
+    .from("client_billing")
+    .select("billing_rate, billing_frequency")
+    .eq("client_id", id)
+    .maybeSingle<{ billing_rate: number | null; billing_frequency: string | null }>();
   const taxAccounts = taxAccountRows ?? [];
   const financialAccounts = financialAccountRows ?? [];
 
@@ -122,12 +137,25 @@ export default async function ClientDetailPage({
       <Card title="Engagement">
         <div className="space-y-3">
           <Field label="Accounting software" value={client.accounting_software} />
-          <Field
-            label="Billing rate"
-            value={client.billing_rate != null ? `$${client.billing_rate}` : null}
-          />
-          <Field label="Billing frequency" value={client.billing_frequency} />
+          {billing && (
+            <>
+              <Field label="Billing rate" value={billing.billing_rate != null ? `${billing.billing_rate}` : null} />
+              <Field label="Billing frequency" value={billing.billing_frequency} />
+            </>
+          )}
           <Field label="Reporting frequency" value={client.reporting_frequency} />
+          <Field label="Preparer" value={client.preparer_name} />
+          <Field label="Reviewer" value={client.reviewer_name} />
+          <Field label="Service" value={client.service_level === "year_end_only" ? "Year-end only" : "Monthly"} />
+        </div>
+      </Card>
+
+      <Card title="Client's accountant">
+        <div className="space-y-3">
+          <Field label="Firm" value={client.accountant_firm} />
+          <Field label="Name" value={client.accountant_name} />
+          <Field label="Phone" value={client.accountant_phone} />
+          <Field label="Email" value={client.accountant_email} />
         </div>
       </Card>
 
@@ -216,20 +244,30 @@ export default async function ClientDetailPage({
       {financialAccounts && financialAccounts.length > 0 ? (
         <ul className="divide-y divide-slate-100">
           {financialAccounts.map((a) => (
-            <li key={a.id} className="flex items-center justify-between py-2.5 text-sm">
+            <li key={a.id} className="flex flex-wrap items-center justify-between gap-x-3 py-2.5 text-sm">
               <div>
                 <span className="font-medium text-slate-900">{a.name}</span>
                 <span className="ml-2 text-xs text-slate-400">
-                  {ACCOUNT_KIND_LABEL[a.kind]}
-                  {a.institution ? ` · ${a.institution}` : ""}
-                  {a.last4 ? ` · ...${a.last4}` : ""}
+                  {[
+                    a.kind !== "bank" ? ACCOUNT_KIND_LABEL[a.kind] : null,
+                    a.institution,
+                    a.last4 ? `...${a.last4}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </span>
+                {a.statement_day && (
+                  <span className="ml-2 text-xs text-slate-400">{ordinal(a.statement_day)} of the month</span>
+                )}
               </div>
-              <form action={deleteFinancialAccount.bind(null, client.id, a.id)}>
-                <button type="submit" className="text-xs text-slate-400 hover:text-red-600">
-                  Remove
-                </button>
-              </form>
+              <div className="flex items-center gap-3">
+                <AccountStatementForm clientId={client.id} account={a} staff={staffRows ?? []} />
+                <form action={deleteFinancialAccount.bind(null, client.id, a.id)}>
+                  <button type="submit" className="text-xs text-slate-400 hover:text-red-600">
+                    Remove
+                  </button>
+                </form>
+              </div>
             </li>
           ))}
         </ul>

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import type { Client } from "@/lib/types";
 import { updateClient } from "./actions";
+import { getStaffAccess } from "@/lib/access";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +47,23 @@ export default async function EditClientPage({
   }
 
   const boundUpdate = updateClient.bind(null, client.id);
+
+  const access = await getStaffAccess();
+  const canSeeBilling = access.staff?.role === "admin" || access.staff?.role === "manager";
+  const { data: billing } = canSeeBilling
+    ? await supabase
+        .from("client_billing")
+        .select("billing_rate, billing_frequency")
+        .eq("client_id", client.id)
+        .maybeSingle<{ billing_rate: number | null; billing_frequency: string | null }>()
+    : { data: null };
+  const { data: staffList } = await supabase
+    .from("staff")
+    .select("id, full_name")
+    .eq("active", true)
+    .order("full_name")
+    .returns<{ id: string; full_name: string }[]>();
+  const selectCls = "mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none";
 
   return (
     <div>
@@ -103,9 +121,67 @@ export default async function EditClientPage({
           <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Engagement</h2>
           <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <TextField name="accounting_software" label="Accounting software" defaultValue={client.accounting_software} />
-            <TextField name="billing_rate" label="Billing rate" defaultValue={client.billing_rate} />
-            <TextField name="billing_frequency" label="Billing frequency" defaultValue={client.billing_frequency} />
+            {canSeeBilling && (
+              <>
+                <TextField name="billing_rate" label="Billing rate (admins only)" defaultValue={billing?.billing_rate ?? null} />
+                <TextField name="billing_frequency" label="Billing frequency (admins only)" defaultValue={billing?.billing_frequency ?? null} />
+              </>
+            )}
             <TextField name="reporting_frequency" label="Reporting frequency" defaultValue={client.reporting_frequency} />
+          </div>
+        </section>
+
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Our team and service</h2>
+          <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="block">
+              <span className="text-xs uppercase tracking-wide text-slate-400">Preparer</span>
+              <select name="preparer_staff_id" defaultValue={client.preparer_staff_id ?? ""} className={selectCls}>
+                <option value="">{client.preparer_name ? `${client.preparer_name} (no login yet)` : "—"}</option>
+                {staffList?.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.full_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-xs uppercase tracking-wide text-slate-400">Reviewer</span>
+              <select name="reviewer_staff_id" defaultValue={client.reviewer_staff_id ?? ""} className={selectCls}>
+                <option value="">{client.reviewer_name ? `${client.reviewer_name} (no login yet)` : "—"}</option>
+                {staffList?.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.full_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-xs uppercase tracking-wide text-slate-400">Service</span>
+              <select name="service_level" defaultValue={client.service_level} className={selectCls}>
+                <option value="monthly">Monthly close</option>
+                <option value="year_end_only">Year-end only</option>
+              </select>
+            </label>
+            <label className="mt-6 flex items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                name="in_close_tracker"
+                defaultChecked={client.in_close_tracker}
+                className="h-4 w-4 rounded border-slate-300 accent-slate-900"
+              />
+              Show in Close Tracker
+            </label>
+          </div>
+        </section>
+
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Client&apos;s own accountant</h2>
+          <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <TextField name="accountant_firm" label="Firm" defaultValue={client.accountant_firm} />
+            <TextField name="accountant_name" label="Name" defaultValue={client.accountant_name} />
+            <TextField name="accountant_phone" label="Phone" defaultValue={client.accountant_phone} />
+            <TextField name="accountant_email" label="Email" defaultValue={client.accountant_email} />
           </div>
         </section>
 
