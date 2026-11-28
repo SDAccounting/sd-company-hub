@@ -3,8 +3,10 @@ import { Fragment } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getStaffAccess, canAccess } from "@/lib/access";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { STATUS_LABEL, STATUS_STYLE } from "@/lib/cleanup";
 import type { CleanupEngagement, EngagementStatus } from "@/lib/types";
+import { CleanupNav } from "./cleanup-nav";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +48,25 @@ export default async function CleanupOpsPage({
     .returns<Progress[]>();
   const progressById = new Map((progress ?? []).map((p) => [p.engagement_id, p]));
 
+  let isEarner = false;
+  if (access.staff.role !== "admin") {
+    const { data: sf } = await createAdminClient()
+      .from("cleanup_staff_finance")
+      .select("earns_commission")
+      .eq("staff_id", access.staff.id)
+      .maybeSingle<{ earns_commission: boolean }>();
+    isEarner = !!sf?.earns_commission;
+  }
+
+  let intakeCount = 0;
+  if (access.staff.role === "admin") {
+    const { count } = await supabase
+      .from("cleanup_intake_queue")
+      .select("*", { count: "exact", head: true })
+      .eq("status", "pending");
+    intakeCount = count ?? 0;
+  }
+
   const byClient = new Map<string, EngagementRow[]>();
   for (const e of engagements ?? []) {
     const name = e.clients?.display_name ?? "Unknown client";
@@ -55,6 +76,7 @@ export default async function CleanupOpsPage({
 
   return (
     <div>
+      <CleanupNav active="/cleanup-ops" isAdmin={access.staff.role === "admin"} isEarner={isEarner} intakeCount={intakeCount} />
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-lg font-semibold text-slate-900">Cleanup Ops</h1>

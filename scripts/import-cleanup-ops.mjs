@@ -13,11 +13,29 @@
 //   CLEANUP_OPS_URL, CLEANUP_OPS_SERVICE_KEY               -> the OLD project
 //
 // Run it BEFORE locking pay periods: locked dates reject imported hours.
+//
+// Cutover (the old app stops being the source of truth):
+//   --final           do one last tracker + hours copy, then RETIRE it. After
+//                     that this script never touches engagements, checklists
+//                     or hours again (so it can't overwrite work done in the
+//                     Hub). Writes scripts/.cleanup-cutover.json.
+//   --finance-final   same, for fees/commission, once finance is run in the Hub.
+//   --force-tracker / --force-finance   override a retired copy (rarely wise).
 
 import { createClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const COMMIT = process.argv.includes("--commit");
+const MARKER = join(dirname(fileURLToPath(import.meta.url)), ".cleanup-cutover.json");
+const cutover = existsSync(MARKER) ? JSON.parse(readFileSync(MARKER, "utf8")) : { tracker: false, finance: false };
+const FINAL = process.argv.includes("--final");
+const FINANCE_FINAL = process.argv.includes("--finance-final");
+const COMMIT = process.argv.includes("--commit") || FINAL || FINANCE_FINAL;
+const copyTracker = process.argv.includes("--force-tracker") || !cutover.tracker;
+const copyFinance = process.argv.includes("--force-finance") || !cutover.finance;
+const onlyIfCopying = (rows) => (copyTracker ? rows : []);
 
 const need = ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CLEANUP_OPS_URL", "CLEANUP_OPS_SERVICE_KEY"];
 const missing = need.filter((k) => !process.env[k] || process.env[k] === "not-set-yet");
@@ -61,17 +79,19 @@ const norm = (s) => (s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 const issues = [];
 
 console.log(COMMIT ? "== REAL RUN (writing to the Hub) ==" : "== DRY RUN (nothing will be written) ==");
+if (!copyTracker) console.log("Tracker + hours copy is RETIRED (cutover done): engagements, checklists and hours are not touched.");
+if (!copyFinance) console.log("Finance copy is RETIRED: fees and commission are not touched.");
 
 // ---- Load everything ----
 const oldStaff = await fetchAll(old, "staff");
-const oldClients = await fetchAll(old, "clients");
-let oldEngagements = await fetchAll(old, "engagements");
-let oldAccounts = await fetchAll(old, "engagement_accounts");
-const oldTemplates = await fetchAll(old, "checklist_templates");
-const oldTemplateItems = await fetchAll(old, "checklist_template_items");
-const oldSpecs = await fetchAll(old, "account_task_specs");
-let oldItems = await fetchAll(old, "checklist_items");
-let oldHours = await fetchAll(old, "hours_entries");
+const oldClients = onlyIfCopying(await fetchAll(old, "clients"));
+let oldEngagements = onlyIfCopying(await fetchAll(old, "engagements"));
+let oldAccounts = onlyIfCopying(await fetchAll(old, "engagement_accounts"));
+const oldTemplates = onlyIfCopying(await fetchAll(old, "checklist_templates"));
+const oldTemplateItems = onlyIfCopying(await fetchAll(old, "checklist_template_items"));
+const oldSpecs = onlyIfCopying(await fetchAll(old, "account_task_specs"));
+let oldItems = onlyIfCopying(await fetchAll(old, "checklist_items"));
+let oldHours = onlyIfCopying(await fetchAll(old, "hours_entries"));
 
 // Clients whose Cleanup Ops data is now maintained in the Hub itself (finished
 // in the Hub, hours combined by hand). Their engagements, accounts, checklist
@@ -173,7 +193,7 @@ await upsertAll(
     admin_only: t.admin_only,
   })),
 );
-if (COMMIT) {
+if (COMMIT && copyTracker) {
   const { error } = await hub.from("cleanup_account_task_specs").delete().not("id", "is", null);
   if (error) throw new Error(`Clearing task specs: ${error.message}`);
 }
@@ -279,7 +299,7 @@ try {
 
 // ---- Keep everyone's Cleanup Ops access ----
 const grants = [];
-for (const s of oldStaff) {
+for (const s of copyTracker ? oldStaff : []) {
   const hubId = staffMap.get(s.id);
   const hubRole = hubStaff.find((h) => h.id === hubId)?.role;
   if (hubId && s.active && hubRole !== "admin") {
@@ -288,9 +308,8 @@ for (const s of oldStaff) {
 }
 await upsertAll("module_access", grants, "staff_id,module_key");
 
-// ---- Reconciliation ----
+// ---- Finance (admin-only data): billing, extra fees, commission, cost rates ----
 const sum = (rows, f) => rows.reduce((t, r) => t + Number(f(r)), 0);
-const report = [["", "old app", "Hub"]];
 const countHub = async (table, filter) => {
   if (!COMMIT) return "(dry run)";
   let q = hub.from(table).select("*", { count: "exact", head: true });
@@ -298,6 +317,141 @@ const countHub = async (table, filter) => {
   const { count } = await q;
   return count;
 };
+const financeReport = [];
+if (copyFinance) {
+  try {
+    const oldBilling = await fetchAll(old, "engagement_billing");
+    const oldFees = await fetchAll(old, "engagement_extra_fees");
+    const oldRates = await fetchAll(old, "staff_cost_rates");
+    const oldPayouts = await fetchAll(old, "commission_payouts");
+    const oldSettings = await fetchAll(old, "app_settings");
+
+    const hubEngagementIds = new Set((await fetchAll(hub, "cleanup_engagements", "id")).map((e) => e.id));
+    const inHub = (r) => hubEngagementIds.has(r.engagement_id);
+    const billing = oldBilling.filter(inHub);
+    const fees = oldFees.filter(inHub);
+    const skipped = oldBilling.length - billing.length + (oldFees.length - fees.length);
+    if (skipped > 0) issues.push(`${skipped} fee row(s) belong to engagements that don't exist in the Hub yet and were skipped.`);
+
+    const mapStaff = (id) => (id ? staffMap.get(id) ?? null : null);
+
+    await upsertAll(
+      "cleanup_engagement_billing",
+      billing.map((b) => ({
+        engagement_id: b.engagement_id,
+        total_fee: b.total_fee,
+        tax_carveout: b.tax_carveout,
+        billing_type: b.billing_type,
+        deposit_paid_on: b.deposit_paid_on,
+        deposit_collected_override: b.deposit_collected_override,
+        balance_paid_on: b.balance_paid_on,
+        balance_collected_override: b.balance_collected_override,
+        commission_staff_id: mapStaff(b.commission_staff_id),
+        commission_rate: b.commission_rate,
+        carveout_confirmed: b.carveout_confirmed,
+        carveout_note: b.carveout_note,
+        excluded_setup_fees: b.excluded_setup_fees,
+      })),
+      "engagement_id",
+    );
+    await upsertAll(
+      "cleanup_extra_fees",
+      fees.map((f) => ({
+        id: f.id,
+        engagement_id: f.engagement_id,
+        description: f.description,
+        amount: f.amount,
+        tax_carveout: f.tax_carveout,
+        agreed_on: f.agreed_on,
+        invoiced_on: f.invoiced_on,
+        paid_on: f.paid_on,
+        commissionable: f.commissionable,
+        commission_rate: f.commission_rate,
+        note: f.note,
+        created_at: f.created_at,
+      })),
+    );
+    await upsertAll(
+      "cleanup_staff_cost_rates",
+      oldRates
+        .filter((r) => mapStaff(r.staff_id))
+        .map((r) => ({
+          id: r.id,
+          staff_id: mapStaff(r.staff_id),
+          hourly_cost: r.hourly_cost,
+          effective_from: r.effective_from,
+          note: r.note,
+          created_at: r.created_at,
+        })),
+    );
+    await upsertAll(
+      "cleanup_commission_payouts",
+      oldPayouts
+        .filter((p) => mapStaff(p.staff_id))
+        .map((p) => ({
+          id: p.id,
+          staff_id: mapStaff(p.staff_id),
+          paid_on: p.paid_on,
+          quarter_covered: p.quarter_covered,
+          amount: p.amount,
+          method_note: p.method_note,
+          created_at: p.created_at,
+        })),
+    );
+    await upsertAll(
+      "cleanup_settings",
+      oldSettings.map((s) => ({ key: s.key, value: s.value, description: s.description })),
+      "key",
+    );
+    await upsertAll(
+      "cleanup_staff_finance",
+      oldStaff
+        .filter((s) => mapStaff(s.id))
+        .map((s) => ({ staff_id: mapStaff(s.id), earns_commission: s.earns_commission, commission_rate: s.commission_rate })),
+      "staff_id",
+    );
+
+    // Ignition intake history, so proposals already handled in the old app don't reappear as pending.
+    // ignoreDuplicates: rows already in the Hub (including new ones its own endpoint queued) are never touched.
+    const oldIntake = await fetchAll(old, "intake_queue");
+    if (COMMIT && oldIntake.length > 0) {
+      const { error: intakeError } = await hub.from("cleanup_intake_queue").upsert(
+        oldIntake.map((q) => ({
+          id: q.id,
+          ignition_proposal_slug: q.ignition_proposal_slug,
+          ignition_proposal_ref: q.ignition_proposal_ref,
+          proposal_name: q.proposal_name,
+          client_name: q.client_name,
+          ignition_client_slug: q.ignition_client_slug,
+          accepted_at: q.accepted_at,
+          total_value: q.total_value,
+          currency: q.currency,
+          match_reason: q.match_reason,
+          raw: q.raw,
+          status: q.status,
+          matched_client_id: q.matched_client_id ? clientMap.get(q.matched_client_id) ?? null : null,
+          reviewed_at: q.reviewed_at,
+          review_note: q.review_note,
+          created_at: q.created_at,
+        })),
+        { onConflict: "ignition_proposal_slug", ignoreDuplicates: true },
+      );
+      if (intakeError) throw new Error(`Writing cleanup_intake_queue: ${intakeError.message}`);
+    }
+    financeReport.push(["intake proposals", oldIntake.length, await countHub("cleanup_intake_queue")]);
+
+    financeReport.push(["billing rows", oldBilling.length, await countHub("cleanup_engagement_billing")]);
+    financeReport.push(["  total fees", sum(oldBilling, (b) => b.total_fee).toFixed(2), COMMIT ? sum(await fetchAll(hub, "cleanup_engagement_billing", "total_fee"), (b) => b.total_fee).toFixed(2) : "(dry run)"]);
+    financeReport.push(["extra fees", oldFees.length, await countHub("cleanup_extra_fees")]);
+    financeReport.push(["commission payouts", oldPayouts.length, await countHub("cleanup_commission_payouts")]);
+    financeReport.push(["staff cost rates", oldRates.length, await countHub("cleanup_staff_cost_rates")]);
+  } catch (err) {
+    issues.push(`Finance copy skipped: ${err.message}. (If it mentions a missing table, run migration 0018 in the Hub first.)`);
+  }
+}
+
+// ---- Reconciliation ----
+const report = [["", "old app", "Hub"]];
 report.push(["clients matched/created", oldClients.length, COMMIT ? clientMap.size : `${clientMap.size - clientsToCreate.length} matched, ${clientsToCreate.length} would be created`]);
 report.push(["engagements", oldEngagements.length, await countHub("cleanup_engagements")]);
 report.push(["accounts", oldAccounts.length, await countHub("cleanup_engagement_accounts")]);
@@ -313,7 +467,8 @@ if (COMMIT) {
 report.push(["total cleanup hours", sum(oldHours, (h) => h.hours).toFixed(2), hubHours]);
 
 console.log("\nReconciliation");
-for (const [label, a, b] of report) console.log(`${label.padEnd(26)} ${String(a).padEnd(10)} ${b}`);
+if (copyTracker) for (const [label, a, b] of report) console.log(`${label.padEnd(26)} ${String(a).padEnd(10)} ${b}`);
+for (const [label, a, b] of financeReport) console.log(`${label.padEnd(26)} ${String(a).padEnd(10)} ${b}`);
 
 if (clientsToCreate.length) {
   console.log(`\nClients ${COMMIT ? "created" : "that would be created"} in the Hub (no name match): ${clientsToCreate.map((c) => c.name).join(", ")}`);
@@ -323,4 +478,16 @@ if (issues.length) {
   for (const i of issues) console.log(` - ${i}`);
 } else {
   console.log("\nNo issues found.");
+}
+
+// ---- Retire the copy once a final run succeeded ----
+if (COMMIT && (FINAL || FINANCE_FINAL)) {
+  const hoursFailed = issues.some((i) => i.startsWith("Hours import failed") || i.startsWith("Finance copy skipped"));
+  if (hoursFailed) {
+    console.log("\nNOT retiring the copy because of the problems above. Fix them and run again.");
+  } else {
+    const next = { ...cutover, ...(FINAL ? { tracker: true } : {}), ...(FINANCE_FINAL ? { finance: true } : {}) };
+    writeFileSync(MARKER, JSON.stringify(next, null, 2));
+    console.log(`\nRetired: ${FINAL ? "tracker + hours " : ""}${FINANCE_FINAL ? "finance " : ""}copy. This script will no longer overwrite those in the Hub.`);
+  }
 }

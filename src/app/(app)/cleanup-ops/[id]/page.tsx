@@ -10,6 +10,9 @@ import { HoursForm } from "./hours-form";
 import { AddStepForm } from "./add-step-form";
 import { AddAccountForm } from "./add-account-form";
 import { DeleteEngagement } from "./delete-engagement";
+import { BillingPanel } from "./billing-panel";
+import { loadFinanceContext } from "@/lib/cleanup-finance-data";
+import { money2, type BillingRow, type ExtraFeeRow } from "@/lib/cleanup-finance";
 import { DeleteEntryButton } from "./delete-entry-button";
 
 export const dynamic = "force-dynamic";
@@ -120,6 +123,19 @@ export default async function EngagementPage({
   const phases = Array.from(new Set(allItems.map((i) => i.phase))).sort((a, b) => phaseNumber(a) - phaseNumber(b));
   const basePath = `/cleanup-ops/${engagement.id}`;
 
+  const isAdmin = access.staff.role === "admin";
+  let billing: BillingRow | null = null;
+  let fees: ExtraFeeRow[] = [];
+  let defaultRatePct = 5;
+  if (isAdmin) {
+    const { ctx } = await loadFinanceContext(supabase);
+    defaultRatePct = Math.round(ctx.defaultRate * 10000) / 100;
+    const { data: b } = await supabase.from("cleanup_engagement_billing").select("*").eq("engagement_id", id).maybeSingle<BillingRow>();
+    billing = b ?? null;
+    const { data: f } = await supabase.from("cleanup_extra_fees").select("*").eq("engagement_id", id).order("created_at").returns<ExtraFeeRow[]>();
+    fees = f ?? [];
+  }
+
   return (
     <div className="space-y-4">
       <div className="text-sm text-slate-500">
@@ -172,6 +188,24 @@ export default async function EngagementPage({
         </StatCard>
         <StatCard label={seesAllHours ? "Hours logged" : "Your hours"}>{totalHours.toFixed(2)} h</StatCard>
       </div>
+
+      {isAdmin && (
+        <details open={!billing} className="rounded-xl border border-slate-200 bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3">
+            <span className="text-sm font-semibold text-slate-900">
+              Billing &amp; commission <span className="ml-2 text-xs font-normal text-slate-400">admin only</span>
+            </span>
+            <span className="text-xs text-slate-400">{billing ? `${money2(Number(billing.net_fee))} net` : "Not set up yet"}</span>
+          </summary>
+          <BillingPanel
+            engagementId={engagement.id}
+            billing={billing}
+            fees={fees}
+            staff={activeStaff.map((m) => ({ id: m.id, name: m.full_name }))}
+            defaultRatePct={defaultRatePct}
+          />
+        </details>
+      )}
 
       <div className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Log time on this year</h2>

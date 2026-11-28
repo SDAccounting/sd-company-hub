@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getStaffAccess, canAccess } from "@/lib/access";
 import { ACCOUNT_KIND_LABEL } from "@/lib/cleanup";
-import { accountItems, generalItems, loadStampSources } from "@/lib/cleanup-stamp";
+import { accountItems, loadStampSources } from "@/lib/cleanup-stamp";
+import { createEngagementRecord } from "@/lib/cleanup-create";
 import type { CleanupAccountKind } from "@/lib/types";
 
 const VALID_KINDS = new Set(Object.keys(ACCOUNT_KIND_LABEL));
@@ -54,58 +55,19 @@ export async function createEngagement(_prevState: unknown, formData: FormData) 
   if (!accounts) return { error: "One of the accounts has an invalid type." };
 
   const supabase = await createClient();
-
-  const { data: last } = await supabase
-    .from("cleanup_engagements")
-    .select("sort_order")
-    .order("sort_order", { ascending: false })
-    .limit(1)
-    .maybeSingle<{ sort_order: number }>();
-
-  const { data: engagement, error } = await supabase
-    .from("cleanup_engagements")
-    .insert({
-      client_id: clientId,
-      period_label: periodLabel,
-      scope_label: scopeLabel,
-      period_start: periodStart,
-      period_end: periodEnd,
-      assigned_staff_id: assignedStaffId,
-      sort_order: (last?.sort_order ?? 0) + 10,
-    })
-    .select("id")
-    .single<{ id: string }>();
-  if (error || !engagement) return { error: error?.message ?? "Couldn't create the engagement." };
-
-  async function undo(message: string) {
-    await supabase.from("cleanup_engagements").delete().eq("id", engagement!.id);
-    return { error: message };
-  }
-
-  const sources = await loadStampSources(supabase);
-
-  let createdAccounts: { id: string; kind: CleanupAccountKind }[] = [];
-  if (accounts.length > 0) {
-    const { data, error: accountError } = await supabase
-      .from("cleanup_engagement_accounts")
-      .insert(accounts.map((a, i) => ({ engagement_id: engagement.id, kind: a.kind, name: a.name, sort_order: (i + 1) * 10 })))
-      .select("id, kind, sort_order")
-      .returns<{ id: string; kind: CleanupAccountKind; sort_order: number }[]>();
-    if (accountError || !data) return undo(accountError?.message ?? "Couldn't add the accounts.");
-    createdAccounts = data.sort((a, b) => a.sort_order - b.sort_order);
-  }
-
-  const items = [
-    ...generalItems(engagement.id, sources),
-    ...createdAccounts.flatMap((a, i) => accountItems(engagement.id, a, i + 1, sources)),
-  ];
-  if (items.length > 0) {
-    const { error: itemsError } = await supabase.from("cleanup_checklist_items").insert(items);
-    if (itemsError) return undo(itemsError.message);
-  }
+  const result = await createEngagementRecord(supabase, {
+    clientId,
+    periodLabel,
+    scopeLabel,
+    periodStart,
+    periodEnd,
+    assignedStaffId,
+    accounts,
+  });
+  if (result.error) return { error: result.error };
 
   revalidatePath("/cleanup-ops");
-  redirect(`/cleanup-ops/${engagement.id}`);
+  redirect(`/cleanup-ops/${result.id}`);
 }
 
 /** Adds one account to an existing engagement along with its steps. */

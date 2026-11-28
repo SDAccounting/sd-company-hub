@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local cutover state written by scripts/import-cleanup-ops.mjs --final
+scripts/.cleanup-cutover.json
