@@ -291,8 +291,18 @@ const timeRows = [...grouped.values()].map((g) => ({
   note: g.notes.join(" / ") || null,
 }));
 if (skippedHours > 0) issues.push(`${skippedHours} hours belong to staff who aren't in the Hub and were NOT imported.`);
+// Only write hours that are new or actually different. Rewriting an unchanged
+// row still counts as an edit, and locked pay periods (rightly) reject that.
+let changedTimeRows = timeRows;
+if (copyTracker && timeRows.length > 0) {
+  const existing = new Map((await fetchAll(hub, "time_entries", "id, hours, note")).map((r) => [r.id, r]));
+  changedTimeRows = timeRows.filter((r) => {
+    const e = existing.get(r.id);
+    return !e || Number(e.hours) !== Number(r.hours) || (e.note ?? null) !== (r.note ?? null);
+  });
+}
 try {
-  await upsertAll("time_entries", timeRows);
+  await upsertAll("time_entries", changedTimeRows);
 } catch (err) {
   issues.push(`Hours import failed (is a pay period locked?): ${err.message}`);
 }
@@ -458,7 +468,7 @@ report.push(["accounts", oldAccounts.length, await countHub("cleanup_engagement_
 report.push(["checklist steps", oldItems.length, await countHub("cleanup_checklist_items")]);
 report.push(["  of which done", oldItems.filter((i) => i.is_done).length, await countHub("cleanup_checklist_items", (q) => q.eq("is_done", true))]);
 report.push(["template items", oldTemplateItems.length, await countHub("cleanup_checklist_template_items")]);
-report.push(["hours entries (rows)", oldHours.length, `${timeRows.length} day-rows after merging same-day entries`]);
+report.push(["hours entries (rows)", oldHours.length, `${timeRows.length} day-rows after merging same-day entries (${changedTimeRows.length} new or changed)`]);
 let hubHours = "(dry run)";
 if (COMMIT) {
   const rows = await fetchAll(hub, "time_entries", "hours, engagement_id");
