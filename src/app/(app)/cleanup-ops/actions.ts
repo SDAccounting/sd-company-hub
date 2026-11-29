@@ -118,7 +118,7 @@ export async function setEngagementAssignee(engagementId: string, staffId: strin
   const supabase = await createClient();
   const { error } = await supabase
     .from("cleanup_engagements")
-    .update({ assigned_staff_id: staffId })
+    .update({ assigned_staff_id: staffId, priority: null })
     .eq("id", engagementId);
   if (error) return { error: error.message };
   revalidateEngagement(engagementId);
