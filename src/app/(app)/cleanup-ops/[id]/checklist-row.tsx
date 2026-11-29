@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { setChecklistBlocked, setChecklistDone, setChecklistNote } from "../actions";
+import { moveStep, setChecklistBlocked, setChecklistDone, setChecklistNote } from "../actions";
 import type { CleanupChecklistItem } from "@/lib/types";
 
 export function ChecklistRow({
@@ -9,11 +9,15 @@ export function ChecklistRow({
   engagementId,
   doneByName,
   accountName,
+  prevId,
+  nextId,
 }: {
   item: CleanupChecklistItem;
   engagementId: string;
   doneByName: string | null;
   accountName: string | null;
+  prevId: string | null;
+  nextId: string | null;
 }) {
   const [pending, startTransition] = useTransition();
   const [noteOpen, setNoteOpen] = useState(false);
@@ -30,6 +34,24 @@ export function ChecklistRow({
   return (
     <li className="py-2.5">
       <div className="flex items-center gap-3">
+        <span className="flex flex-col leading-none text-slate-300">
+          <button
+            disabled={pending || !prevId}
+            onClick={() => prevId && run(() => moveStep(item.id, prevId, engagementId, "up"))}
+            title="Move up"
+            className="px-0.5 text-[10px] hover:text-slate-700 disabled:opacity-30"
+          >
+            ▲
+          </button>
+          <button
+            disabled={pending || !nextId}
+            onClick={() => nextId && run(() => moveStep(item.id, nextId, engagementId, "down"))}
+            title="Move down"
+            className="px-0.5 text-[10px] hover:text-slate-700 disabled:opacity-30"
+          >
+            ▼
+          </button>
+        </span>
         <input
           type="checkbox"
           checked={item.is_done}

@@ -1,10 +1,12 @@
 import Link from "next/link";
 
 const TABS = [
-  { href: "/cleanup-ops", label: "Tracker", adminOnly: false, earnerToo: true },
-  { href: "/cleanup-ops/finance", label: "Finance", adminOnly: true, earnerToo: false },
-  { href: "/cleanup-ops/commission", label: "Commission", adminOnly: true, earnerToo: true },
-  { href: "/cleanup-ops/intake", label: "Intake", adminOnly: true, earnerToo: false },
+  { href: "/cleanup-ops", label: "Tracker", staffLabel: "My work", adminOnly: false, earnerToo: true },
+  { href: "/cleanup-ops/hours", label: "Hours", staffLabel: "My hours", adminOnly: false, earnerToo: true },
+  { href: "/cleanup-ops/pricing", label: "Pricing", staffLabel: "Pricing", adminOnly: true, earnerToo: false },
+  { href: "/cleanup-ops/finance", label: "Finance", staffLabel: "Finance", adminOnly: true, earnerToo: false },
+  { href: "/cleanup-ops/commission", label: "Commission", staffLabel: "My commission", adminOnly: true, earnerToo: true },
+  { href: "/cleanup-ops/intake", label: "Intake", staffLabel: "Intake", adminOnly: true, earnerToo: false },
 ];
 
 export function CleanupNav({
@@ -19,9 +21,8 @@ export function CleanupNav({
   intakeCount?: number;
 }) {
   const tabs = TABS.filter((t) => isAdmin || !t.adminOnly || (isEarner && t.earnerToo));
-  if (tabs.length < 2) return null;
   return (
-    <div className="mb-4 flex gap-1 border-b border-slate-200">
+    <div className="mb-4 flex flex-wrap gap-1 border-b border-slate-200">
       {tabs.map((t) => (
         <Link
           key={t.href}
@@ -32,7 +33,7 @@ export function CleanupNav({
               : "border-transparent text-slate-500 hover:text-slate-700"
           }`}
         >
-          {t.label}
+          {isAdmin ? t.label : t.staffLabel}
           {t.href === "/cleanup-ops/intake" && intakeCount > 0 && (
             <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700">
               {intakeCount}

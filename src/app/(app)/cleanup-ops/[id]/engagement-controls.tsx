@@ -10,11 +10,13 @@ export function EngagementControls({
   status,
   assigneeId,
   staffList,
+  canAssign,
 }: {
   engagementId: string;
   status: EngagementStatus;
   assigneeId: string | null;
   staffList: { id: string; full_name: string }[];
+  canAssign: boolean;
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +48,13 @@ export function EngagementControls({
       </div>
       <div>
         <label className="block text-xs uppercase tracking-wide text-slate-400">Assigned to</label>
+        {!canAssign && (
+          <div className="mt-1 py-1.5 text-sm text-slate-700">
+            {staffList.find((s) => s.id === assigneeId)?.full_name ?? "Unassigned"}
+          </div>
+        )}
         <select
+          hidden={!canAssign}
           defaultValue={assigneeId ?? ""}
           disabled={pending}
           onChange={(e) => run(() => setEngagementAssignee(engagementId, e.target.value || null))}

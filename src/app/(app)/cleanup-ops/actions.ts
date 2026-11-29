@@ -124,3 +124,39 @@ export async function setEngagementAssignee(engagementId: string, staffId: strin
   revalidateEngagement(engagementId);
   return {};
 }
+
+/**
+ * Swaps a step with its visible neighbour (up or down) so the checklist order
+ * can be rearranged, like the old tracker's drag handles.
+ */
+export async function moveStep(
+  itemId: string,
+  otherId: string,
+  engagementId: string,
+  direction: "up" | "down",
+): Promise<{ error?: string }> {
+  await requireCleanupAccess();
+  const supabase = await createClient();
+
+  const { data: rows } = await supabase
+    .from("cleanup_checklist_items")
+    .select("id, sort_order")
+    .in("id", [itemId, otherId])
+    .returns<{ id: string; sort_order: number }[]>();
+  const a = rows?.find((r) => r.id === itemId);
+  const b = rows?.find((r) => r.id === otherId);
+  if (!a || !b) return { error: "Couldn't find those steps." };
+
+  // Equal sort orders (it happens) can't be swapped, so nudge past the neighbour.
+  const tie = a.sort_order === b.sort_order;
+  const aNext = tie ? b.sort_order + (direction === "up" ? -1 : 1) : b.sort_order;
+  const bNext = tie ? b.sort_order : a.sort_order;
+
+  const first = await supabase.from("cleanup_checklist_items").update({ sort_order: aNext }).eq("id", itemId);
+  if (first.error) return { error: first.error.message };
+  const second = await supabase.from("cleanup_checklist_items").update({ sort_order: bNext }).eq("id", otherId);
+  if (second.error) return { error: second.error.message };
+
+  revalidateEngagement(engagementId);
+  return {};
+}

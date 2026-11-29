@@ -164,6 +164,7 @@ export default async function EngagementPage({
           status={engagement.status}
           assigneeId={engagement.assigned_staff_id}
           staffList={activeStaff}
+          canAssign={access.staff.role === "admin"}
         />
       </div>
 
@@ -296,9 +297,11 @@ export default async function EngagementPage({
                 </span>
               </div>
               <ul className="divide-y divide-slate-100 border-t border-slate-100 px-5">
-                {visible.map((item) => (
+                {visible.map((item, idx) => (
                   <ChecklistRow
                     key={item.id}
+                    prevId={visible[idx - 1]?.id ?? null}
+                    nextId={visible[idx + 1]?.id ?? null}
                     item={item}
                     engagementId={engagement.id}
                     doneByName={item.done_by ? staffNames.get(item.done_by) ?? null : null}

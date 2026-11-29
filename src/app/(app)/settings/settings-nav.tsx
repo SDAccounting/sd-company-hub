@@ -6,6 +6,7 @@ const SETTINGS_LINKS = [
   { href: "/settings/categories", label: "Timesheet categories" },
   { href: "/settings/timesheet-locks", label: "Timesheet locks" },
   { href: "/settings/cleanup-finance", label: "Cleanup finance" },
+  { href: "/settings/cleanup-template", label: "Cleanup checklist" },
 ];
 
 export function SettingsNav({ active }: { active: string }) {

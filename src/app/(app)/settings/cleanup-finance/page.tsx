@@ -4,6 +4,7 @@ import { getStaffAccess } from "@/lib/access";
 import { loadFinanceContext } from "@/lib/cleanup-finance-data";
 import { SettingsNav } from "../settings-nav";
 import { FinanceSettingsForm } from "./finance-settings-form";
+import { CostRates, type StaffRateRow } from "./cost-rates";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,18 @@ export default async function CleanupFinanceSettingsPage() {
     .returns<{ id: string; full_name: string }[]>();
 
   const finance = new Map(staffFinance.map((s) => [s.staff_id, s]));
+
+  const { data: rateRows } = await supabase
+    .from("cleanup_staff_cost_rates")
+    .select("staff_id, hourly_cost, effective_from")
+    .returns<{ staff_id: string; hourly_cost: number; effective_from: string }[]>();
+  const rateRowsByStaff: StaffRateRow[] = (staff ?? []).map((s) => {
+    const mine = (rateRows ?? [])
+      .filter((r) => r.staff_id === s.id)
+      .sort((a, b) => b.effective_from.localeCompare(a.effective_from))
+      .map((r) => ({ rate: Number(r.hourly_cost), from: r.effective_from }));
+    return { id: s.id, name: s.full_name, current: mine[0] ?? null, history: mine.slice(1) };
+  });
 
   return (
     <div>
@@ -42,6 +55,7 @@ export default async function CleanupFinanceSettingsPage() {
               : String(Math.round(Number(finance.get(s.id)!.commission_rate) * 10000) / 100),
         }))}
       />
+      <CostRates rows={rateRowsByStaff} />
     </div>
   );
 }

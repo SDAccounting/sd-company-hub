@@ -182,3 +182,96 @@ export async function saveFinanceSettings(_prev: unknown, formData: FormData) {
   revalidatePath("/settings/cleanup-finance");
   return { success: "Saved." };
 }
+
+/** Target / floor margin, overhead loading and the fallback hourly cost for Pricing. */
+export async function saveMarginSettings(_prev: unknown, formData: FormData) {
+  await requireAdmin();
+  const target = numberOrNull(formData, "targetPct");
+  const floor = numberOrNull(formData, "floorPct");
+  const overhead = numberOrNull(formData, "overheadPct");
+  const fallback = numberOrNull(formData, "fallbackCost");
+  if (target === null || floor === null || overhead === null || fallback === null) {
+    return { error: "Fill in all four numbers." };
+  }
+  if (floor > target) return { error: "The floor can't be higher than the target." };
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("cleanup_settings").upsert(
+    [
+      { key: "target_margin_pct", value: target / 100 },
+      { key: "margin_floor_pct", value: floor / 100 },
+      { key: "overhead_uplift_pct", value: overhead / 100 },
+      { key: "default_hourly_cost", value: fallback },
+    ],
+    { onConflict: "key" },
+  );
+  if (error) return { error: error.message };
+  revalidatePath("/cleanup-ops/pricing");
+  return { success: "Saved." };
+}
+
+/** Adds an effective-dated hourly cost; a second rate for the same day replaces the first. */
+export async function addCostRate(_prev: unknown, formData: FormData) {
+  await requireAdmin();
+  const staffId = text(formData, "staffId");
+  const rate = numberOrNull(formData, "rate");
+  const from = text(formData, "effectiveFrom");
+  if (!staffId || !from) return { error: "Pick the person and the date it starts." };
+  if (rate === null || rate <= 0) return { error: "Enter the hourly cost." };
+
+  const supabase = await createClient();
+  await supabase.from("cleanup_staff_cost_rates").delete().eq("staff_id", staffId).eq("effective_from", from);
+  const { error } = await supabase
+    .from("cleanup_staff_cost_rates")
+    .insert({ staff_id: staffId, hourly_cost: rate, effective_from: from });
+  if (error) return { error: error.message };
+
+  revalidatePath("/settings/cleanup-finance");
+  revalidatePath("/cleanup-ops/pricing");
+  return { success: "Rate saved." };
+}
+
+/** Edits to the default checklist only affect engagements created from now on. */
+export async function addTemplateItem(phase: string, title: string, adminOnly: boolean): Promise<{ error?: string }> {
+  await requireAdmin();
+  if (!title.trim()) return { error: "Enter the step." };
+  const supabase = await createClient();
+
+  const { data: template } = await supabase
+    .from("cleanup_checklist_templates")
+    .select("id")
+    .eq("is_default", true)
+    .eq("active", true)
+    .maybeSingle<{ id: string }>();
+  if (!template) return { error: "There's no default checklist template." };
+
+  const { data: phaseRows } = await supabase
+    .from("cleanup_checklist_template_items")
+    .select("sort_order")
+    .eq("template_id", template.id)
+    .eq("phase", phase)
+    .order("sort_order", { ascending: false })
+    .limit(1)
+    .returns<{ sort_order: number }[]>();
+
+  const { error } = await supabase.from("cleanup_checklist_template_items").insert({
+    template_id: template.id,
+    phase,
+    title: title.trim(),
+    // just after the last step of this phase, so it stays in the phase's block
+    sort_order: (phaseRows?.[0]?.sort_order ?? 0) + 1,
+    admin_only: adminOnly,
+  });
+  if (error) return { error: error.message };
+  revalidatePath("/settings/cleanup-template");
+  return {};
+}
+
+export async function deleteTemplateItem(id: string): Promise<{ error?: string }> {
+  await requireAdmin();
+  const supabase = await createClient();
+  const { error } = await supabase.from("cleanup_checklist_template_items").delete().eq("id", id);
+  if (error) return { error: error.message };
+  revalidatePath("/settings/cleanup-template");
+  return {};
+}

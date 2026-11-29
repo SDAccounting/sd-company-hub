@@ -6,6 +6,7 @@ import {
   commissionEarned,
   commissionPotential,
   commissionQuarter,
+  rateFor,
   extraEarned,
   extraPotential,
   money,
@@ -69,8 +70,8 @@ export default async function CommissionPage() {
       supabase.from("cleanup_extra_fees").select("*").returns<ExtraFeeRow[]>(),
       supabase
         .from("cleanup_engagements")
-        .select("id, clients(display_name)")
-        .returns<{ id: string; clients: { display_name: string } | null }[]>(),
+        .select("id, period_label, work_completed_on, clients(display_name)")
+        .returns<{ id: string; period_label: string; work_completed_on: string | null; clients: { display_name: string } | null }[]>(),
       supabase
         .from("cleanup_commission_payouts")
         .select("*")
@@ -88,6 +89,18 @@ export default async function CommissionPage() {
   const billingById = new Map(billing.map((b) => [b.engagement_id, b]));
   const staffName = new Map((staff ?? []).map((s) => [s.id, s.full_name]));
 
+  const engById = new Map((engagements ?? []).map((e) => [e.id, e]));
+  const lines: {
+    quarter: string;
+    client: string;
+    label: string;
+    net: number;
+    rate: number;
+    commission: number;
+    deposit: string | null;
+    balance: string | null;
+    workCompleted: string | null;
+  }[] = [];
   const byQuarter = new Map<string, { earned: number; years: number }>();
   const byClient = new Map<string, { net: number; potential: number; earned: number }>();
 
@@ -102,6 +115,17 @@ export default async function CommissionPage() {
 
     const q = commissionQuarter(b);
     if (q && earned > 0 && b.commission_staff_id) {
+      lines.push({
+        quarter: q,
+        client,
+        label: engById.get(b.engagement_id)?.period_label ?? "",
+        net: Number(b.net_fee),
+        rate: rateFor(ctx, b.commission_staff_id, b.commission_rate),
+        commission: earned,
+        deposit: b.deposit_paid_on,
+        balance: b.balance_paid_on,
+        workCompleted: engById.get(b.engagement_id)?.work_completed_on ?? null,
+      });
       const qr = byQuarter.get(q) ?? { earned: 0, years: 0 };
       qr.earned += earned;
       qr.years += 1;
@@ -117,6 +141,17 @@ export default async function CommissionPage() {
     row.earned += earned;
     byClient.set(client, row);
     if (earned > 0 && f.paid_on) {
+      lines.push({
+        quarter: quarterOf(f.paid_on),
+        client,
+        label: f.description,
+        net: Number(f.net_amount),
+        rate: rateFor(ctx, b?.commission_staff_id ?? null, f.commission_rate ?? b?.commission_rate ?? null),
+        commission: earned,
+        deposit: f.paid_on,
+        balance: null,
+        workCompleted: null,
+      });
       const q = quarterOf(f.paid_on);
       const qr = byQuarter.get(q) ?? { earned: 0, years: 0 };
       qr.earned += earned;
@@ -242,6 +277,52 @@ export default async function CommissionPage() {
             </tbody>
           </table>
         </div>
+      </div>
+
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <div className="border-b border-slate-100 px-4 py-3">
+          <h2 className="text-sm font-semibold text-slate-900">Line detail</h2>
+          <p className="text-xs text-slate-400">every commission line that has crystallized, newest quarter first</p>
+        </div>
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs uppercase tracking-wide text-slate-400">
+              <th className="px-4 py-2 font-medium">Quarter</th>
+              <th className="px-3 py-2 font-medium">Client</th>
+              <th className="px-3 py-2 font-medium">Line</th>
+              {isAdmin && <th className="px-3 py-2 text-right font-medium">Net</th>}
+              <th className="px-3 py-2 text-right font-medium">Rate</th>
+              <th className="px-3 py-2 text-right font-medium">Commission</th>
+              <th className="px-3 py-2 font-medium">Deposit</th>
+              <th className="px-3 py-2 font-medium">Balance</th>
+              <th className="px-3 py-2 font-medium">Payable</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {[...lines]
+              .sort((a, b) => b.quarter.localeCompare(a.quarter) || a.client.localeCompare(b.client))
+              .map((l, i) => (
+                <tr key={i}>
+                  <td className="px-4 py-2 font-mono text-xs">{l.quarter}</td>
+                  <td className="px-3 py-2 text-slate-900">{l.client}</td>
+                  <td className="px-3 py-2 text-xs text-slate-600">{l.label}</td>
+                  {isAdmin && <td className="px-3 py-2 text-right font-mono">{money(l.net)}</td>}
+                  <td className="px-3 py-2 text-right font-mono text-xs">{(l.rate * 100).toFixed(1)}%</td>
+                  <td className="px-3 py-2 text-right font-mono font-semibold">{money2(l.commission)}</td>
+                  <td className="px-3 py-2 text-xs text-slate-500">{l.deposit ?? "—"}</td>
+                  <td className="px-3 py-2 text-xs text-slate-500">{l.balance ?? "—"}</td>
+                  <td className="px-3 py-2 text-xs text-slate-600">{payableIn(l.quarter)}</td>
+                </tr>
+              ))}
+            {lines.length === 0 && (
+              <tr>
+                <td colSpan={9} className="px-4 py-6 text-center text-slate-400">
+                  Nothing has crystallized yet.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white">

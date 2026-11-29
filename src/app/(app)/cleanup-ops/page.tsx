@@ -20,6 +20,12 @@ interface Progress {
   total: number;
   done: number;
   blocked: number;
+  last_activity_at: string | null;
+}
+
+interface HoursSummary {
+  engagement_id: string;
+  total_hours: number;
 }
 
 export default async function CleanupOpsPage({
@@ -44,9 +50,15 @@ export default async function CleanupOpsPage({
 
   const { data: progress } = await supabase
     .from("cleanup_engagement_progress")
-    .select("engagement_id, total, done, blocked")
+    .select("engagement_id, total, done, blocked, last_activity_at")
     .returns<Progress[]>();
   const progressById = new Map((progress ?? []).map((p) => [p.engagement_id, p]));
+
+  const { data: hoursRows } = await supabase
+    .from("cleanup_engagement_hours")
+    .select("engagement_id, total_hours")
+    .returns<HoursSummary[]>();
+  const hoursById = new Map((hoursRows ?? []).map((h) => [h.engagement_id, Number(h.total_hours)]));
 
   let isEarner = false;
   if (access.staff.role !== "admin") {
@@ -111,6 +123,8 @@ export default async function CleanupOpsPage({
               <th className="px-3 py-3 font-medium">Assigned</th>
               <th className="px-3 py-3 font-medium">Status</th>
               <th className="px-3 py-3 font-medium">Checklist</th>
+              <th className="px-3 py-3 text-right font-medium">Hours</th>
+              <th className="px-3 py-3 font-medium">Last activity</th>
             </tr>
           </thead>
           <tbody>
@@ -153,6 +167,12 @@ export default async function CleanupOpsPage({
                           <span className="text-xs text-slate-300">—</span>
                         )}
                       </td>
+                      <td className="px-3 py-3 text-right align-top font-mono text-xs text-slate-700">
+                        {hoursById.get(e.id) ? hoursById.get(e.id)!.toFixed(2).replace(/\.00$/, "") : "—"}
+                      </td>
+                      <td className="px-3 py-3 align-top text-xs text-slate-500">
+                        {p?.last_activity_at ? p.last_activity_at.slice(0, 10) : "—"}
+                      </td>
                     </tr>
                   );
                 })}
@@ -160,7 +180,7 @@ export default async function CleanupOpsPage({
             ))}
             {clientNames.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-6 text-sm text-slate-500">
+                <td colSpan={7} className="px-4 py-6 text-sm text-slate-500">
                   No engagements yet. They appear here once the Cleanup Ops data has been imported.
                 </td>
               </tr>
