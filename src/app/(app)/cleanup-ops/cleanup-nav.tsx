@@ -8,6 +8,7 @@ const TABS = [
   { href: "/cleanup-ops/finance", label: "Finance", staffLabel: "Finance", adminOnly: true, earnerToo: false },
   { href: "/cleanup-ops/commission", label: "Commission", staffLabel: "My commission", adminOnly: true, earnerToo: true },
   { href: "/cleanup-ops/intake", label: "Intake", staffLabel: "Intake", adminOnly: true, earnerToo: false },
+  { href: "/cleanup-ops/settings", label: "Settings", staffLabel: "Settings", adminOnly: true, earnerToo: false },
 ];
 
 export function CleanupNav({

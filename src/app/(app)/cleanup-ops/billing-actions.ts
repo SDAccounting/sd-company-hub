@@ -180,6 +180,7 @@ export async function saveFinanceSettings(_prev: unknown, formData: FormData) {
 
   revalidateFinance();
   revalidatePath("/settings/cleanup-finance");
+  revalidatePath("/cleanup-ops/settings");
   return { success: "Saved." };
 }
 
@@ -207,6 +208,7 @@ export async function saveMarginSettings(_prev: unknown, formData: FormData) {
   );
   if (error) return { error: error.message };
   revalidatePath("/cleanup-ops/pricing");
+  revalidatePath("/cleanup-ops/settings");
   return { success: "Saved." };
 }
 
@@ -227,6 +229,7 @@ export async function addCostRate(_prev: unknown, formData: FormData) {
   if (error) return { error: error.message };
 
   revalidatePath("/settings/cleanup-finance");
+  revalidatePath("/cleanup-ops/settings");
   revalidatePath("/cleanup-ops/pricing");
   return { success: "Rate saved." };
 }
@@ -264,6 +267,7 @@ export async function addTemplateItem(phase: string, title: string, adminOnly: b
   });
   if (error) return { error: error.message };
   revalidatePath("/settings/cleanup-template");
+  revalidatePath("/cleanup-ops/settings");
   return {};
 }
 
@@ -273,5 +277,6 @@ export async function deleteTemplateItem(id: string): Promise<{ error?: string }
   const { error } = await supabase.from("cleanup_checklist_template_items").delete().eq("id", id);
   if (error) return { error: error.message };
   revalidatePath("/settings/cleanup-template");
+  revalidatePath("/cleanup-ops/settings");
   return {};
 }

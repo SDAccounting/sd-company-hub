@@ -77,9 +77,9 @@ function PhaseBlock({ phase, items }: { phase: string; items: TemplateItemRow[] 
   );
 }
 
-export function TemplateEditor({ phases, items }: { phases: string[]; items: TemplateItemRow[] }) {
+export function TemplateEditor({ phases, items, bare = false }: { phases: string[]; items: TemplateItemRow[]; bare?: boolean }) {
   return (
-    <div className="mt-6 max-w-3xl divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+    <div className={bare ? "-mx-5 -my-4 divide-y divide-slate-100" : "mt-6 max-w-3xl divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white"}>
       {phases.map((p) => (
         <PhaseBlock key={p} phase={p} items={items.filter((i) => i.phase === p)} />
       ))}

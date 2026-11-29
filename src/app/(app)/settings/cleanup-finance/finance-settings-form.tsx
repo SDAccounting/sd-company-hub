@@ -6,14 +6,16 @@ import { saveFinanceSettings } from "../../cleanup-ops/billing-actions";
 export function FinanceSettingsForm({
   defaultRatePct,
   staff,
+  bare = false,
 }: {
   defaultRatePct: number;
   staff: { id: string; name: string; earns: boolean; ratePct: string }[];
+  bare?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(saveFinanceSettings, undefined);
 
   return (
-    <form action={formAction} className="mt-6 max-w-2xl space-y-5 rounded-lg border border-slate-200 bg-white p-5">
+    <form action={formAction} className={bare ? "max-w-2xl space-y-5" : "mt-6 max-w-2xl space-y-5 rounded-lg border border-slate-200 bg-white p-5"}>
       <div>
         <label className="block text-xs font-medium uppercase tracking-wide text-slate-400">
           Default commission rate (%)

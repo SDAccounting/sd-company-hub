@@ -31,11 +31,11 @@ function NewRate({ staffId }: { staffId: string }) {
   );
 }
 
-export function CostRates({ rows }: { rows: StaffRateRow[] }) {
+export function CostRates({ rows, bare = false }: { rows: StaffRateRow[]; bare?: boolean }) {
   return (
-    <div className="mt-8 max-w-4xl rounded-lg border border-slate-200 bg-white">
+    <div className={bare ? "overflow-hidden rounded-xl border border-slate-200 bg-white" : "mt-8 max-w-4xl rounded-lg border border-slate-200 bg-white"}>
       <div className="border-b border-slate-100 px-5 py-4">
-        <h2 className="text-sm font-semibold text-slate-900">Hourly cost rates</h2>
+        <h2 className="text-sm font-semibold text-slate-900">Hourly cost rates (wages)</h2>
         <p className="mt-1 text-xs text-slate-500">
           What each person costs the firm per hour, which Pricing measures margin against. Admin only. Rates are
           effective-dated, so a raise adds a row and last year&apos;s margins keep costing at last year&apos;s rate.
