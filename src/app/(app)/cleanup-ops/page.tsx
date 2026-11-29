@@ -60,6 +60,12 @@ export default async function CleanupOpsPage({
     .returns<HoursSummary[]>();
   const hoursById = new Map((hoursRows ?? []).map((h) => [h.engagement_id, Number(h.total_hours)]));
 
+  const { data: nextRows } = await supabase
+    .from("cleanup_engagement_next_step")
+    .select("engagement_id, phase, title, is_blocked, note")
+    .returns<{ engagement_id: string; phase: string; title: string; is_blocked: boolean; note: string | null }[]>();
+  const nextById = new Map((nextRows ?? []).map((n) => [n.engagement_id, n]));
+
   let isEarner = false;
   if (access.staff.role !== "admin") {
     const { data: sf } = await createAdminClient()
@@ -123,6 +129,7 @@ export default async function CleanupOpsPage({
               <th className="px-3 py-3 font-medium">Assigned</th>
               <th className="px-3 py-3 font-medium">Status</th>
               <th className="px-3 py-3 font-medium">Checklist</th>
+              <th className="px-3 py-3 font-medium">Next step</th>
               <th className="px-3 py-3 text-right font-medium">Hours</th>
               <th className="px-3 py-3 font-medium">Last activity</th>
             </tr>
@@ -167,6 +174,23 @@ export default async function CleanupOpsPage({
                           <span className="text-xs text-slate-300">—</span>
                         )}
                       </td>
+                      <td className="max-w-64 px-3 py-3 align-top text-xs">
+                        {nextById.get(e.id) ? (
+                          <>
+                            <div className={nextById.get(e.id)!.is_blocked ? "text-red-600" : "text-slate-700"}>
+                              {nextById.get(e.id)!.title}
+                              {nextById.get(e.id)!.is_blocked && (
+                                <span className="ml-1.5 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-700">blocked</span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              {nextById.get(e.id)!.note ? nextById.get(e.id)!.note : nextById.get(e.id)!.phase}
+                            </div>
+                          </>
+                        ) : (
+                          <span className="text-slate-300">{progressById.get(e.id)?.total ? "all steps done" : "—"}</span>
+                        )}
+                      </td>
                       <td className="px-3 py-3 text-right align-top font-mono text-xs text-slate-700">
                         {hoursById.get(e.id) ? hoursById.get(e.id)!.toFixed(2).replace(/\.00$/, "") : "—"}
                       </td>
@@ -180,7 +204,7 @@ export default async function CleanupOpsPage({
             ))}
             {clientNames.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-6 text-sm text-slate-500">
+                <td colSpan={8} className="px-4 py-6 text-sm text-slate-500">
                   No engagements yet. They appear here once the Cleanup Ops data has been imported.
                 </td>
               </tr>

@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 const TABS = [
-  { href: "/cleanup-ops", label: "Tracker", staffLabel: "My work", adminOnly: false, earnerToo: true },
+  { href: "/cleanup-ops", label: "Checklists", staffLabel: "My work", adminOnly: false, earnerToo: true },
   { href: "/cleanup-ops/priorities", label: "Priorities", staffLabel: "My priorities", adminOnly: false, earnerToo: true },
   { href: "/cleanup-ops/hours", label: "Hours", staffLabel: "My hours", adminOnly: false, earnerToo: true },
   { href: "/cleanup-ops/pricing", label: "Pricing", staffLabel: "Pricing", adminOnly: true, earnerToo: false },
