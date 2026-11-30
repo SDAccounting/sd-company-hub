@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { getStaffAccess } from "@/lib/access";
-import { mondayOf, weekDays, addWeeks, formatWeekLabel, todayISO } from "@/lib/timesheet";
+import { mondayOf, weekDays, addWeeks, formatWeekLabel, todayISO, payPeriodFor, addDaysISO } from "@/lib/timesheet";
+import { payAnchor } from "@/lib/pay-anchor";
+import type { SignoffInfo } from "./signoff-panel";
 import type { Client, TimesheetCategory } from "@/lib/types";
 import { TimesheetGrid } from "./timesheet-grid";
 
@@ -76,9 +78,44 @@ export default async function TimesheetPage({
     .gte("period_end", days[0].date)
     .returns<{ period_start: string; period_end: string }[]>();
 
+  const { data: holidayRows } = await supabase
+    .from("stat_holidays")
+    .select("holiday_date, name")
+    .gte("holiday_date", days[0].date)
+    .lte("holiday_date", days[6].date)
+    .returns<{ holiday_date: string; name: string }[]>();
+  const holidays = Object.fromEntries((holidayRows ?? []).map((h) => [h.holiday_date, h.name]));
+
+  // Biweekly sign-off for the pay period containing the middle of this week.
+  const period = payPeriodFor(days[3].date, await payAnchor(supabase));
+  const [{ data: periodEntries }, { data: signoff }] = await Promise.all([
+    supabase
+      .from("time_entries")
+      .select("hours")
+      .eq("staff_id", targetStaffId)
+      .gte("entry_date", period.start)
+      .lte("entry_date", period.end),
+    supabase
+      .from("timesheet_signoffs")
+      .select("signed_at, total_hours")
+      .eq("staff_id", targetStaffId)
+      .eq("period_start", period.start)
+      .maybeSingle<{ signed_at: string; total_hours: number }>(),
+  ]);
+  const signoffInfo: SignoffInfo = {
+    start: period.start,
+    end: period.end,
+    totalHours: (periodEntries ?? []).reduce((t, e) => t + Number(e.hours), 0),
+    signedAt: signoff?.signed_at ?? null,
+    signedHours: signoff ? Number(signoff.total_hours) : null,
+    canSign: todayISO() >= addDaysISO(period.end, -2),
+  };
+
   return (
     <TimesheetGrid
       key={`${monday}-${targetStaffId}`}
+      holidays={holidays}
+      signoff={signoffInfo}
       engagementLabels={engagementLabels}
       locks={(locks ?? []).map((l) => ({ start: l.period_start, end: l.period_end }))}
       monday={monday}

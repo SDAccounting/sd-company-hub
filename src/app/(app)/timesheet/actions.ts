@@ -42,6 +42,15 @@ export async function logTime(input: {
   const supabase = await createClient();
   const engagementId = input.engagementId ?? null;
 
+  if ((input.hours ?? 0) > 0) {
+    const { data: holiday } = await supabase
+      .from("stat_holidays")
+      .select("name")
+      .eq("holiday_date", input.entryDate)
+      .maybeSingle<{ name: string }>();
+    if (holiday) return { error: `${input.entryDate} is a statutory holiday (${holiday.name}), so hours can't be logged on it.` };
+  }
+
   const existingResult = await matchRow(
     supabase.from("time_entries").select("id").eq("staff_id", access.staff.id).eq("entry_date", input.entryDate),
     input.clientId,

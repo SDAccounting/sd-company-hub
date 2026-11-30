@@ -5,6 +5,7 @@ const SETTINGS_LINKS = [
   { href: "/settings/access", label: "Access" },
   { href: "/settings/categories", label: "Timesheet categories" },
   { href: "/settings/timesheet-locks", label: "Timesheet locks" },
+  { href: "/settings/holidays", label: "Stat holidays" },
   { href: "/cleanup-ops/settings", label: "Cleanup Ops settings" },
 ];
 

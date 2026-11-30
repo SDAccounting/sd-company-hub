@@ -46,6 +46,31 @@ export function formatWeekLabel(mondayISO: string): string {
   return `${startLabel} – ${endLabel}`;
 }
 
+export function addDaysISO(iso: string, days: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  date.setUTCDate(date.getUTCDate() + days);
+  return toISODate(date);
+}
+
+/**
+ * The 14-day pay period containing `dateISO`. Periods are consecutive blocks of
+ * 14 days lined up with `anchorStart` (the start of any pay period, in practice
+ * the most recently locked one).
+ */
+export function payPeriodFor(dateISO: string, anchorStart: string): { start: string; end: string } {
+  const toDays = (iso: string) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    return Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+  };
+  const offset = Math.floor((toDays(dateISO) - toDays(anchorStart)) / 14) * 14;
+  const start = addDaysISO(anchorStart, offset);
+  return { start, end: addDaysISO(start, 13) };
+}
+
+/** Fallback pay-period anchor before any period has been locked. */
+export const DEFAULT_PAY_ANCHOR = "2026-11-30";
+
 export function todayISO(): string {
   return toISODate(new Date());
 }

@@ -7,6 +7,14 @@ import { getStaffAccess } from "@/lib/access";
 
 export const dynamic = "force-dynamic";
 
+const PAYROLL_FREQUENCIES = [
+  { value: "weekly", label: "Weekly" },
+  { value: "biweekly", label: "Biweekly" },
+  { value: "semi-monthly", label: "Semi-monthly" },
+  { value: "monthly", label: "Monthly" },
+  { value: "other", label: "Other" },
+];
+
 function TextField({
   name,
   label,
@@ -197,7 +205,20 @@ export default async function EditClientPage({
             This client runs payroll
           </label>
           <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <TextField name="payroll_frequency" label="Payroll frequency" defaultValue={client.payroll_frequency} />
+            <label className="block">
+              <span className="text-xs uppercase tracking-wide text-slate-400">Payroll frequency</span>
+              <select name="payroll_frequency" defaultValue={client.payroll_frequency ?? ""} className={selectCls}>
+                <option value="">Not set</option>
+                {PAYROLL_FREQUENCIES.map((f) => (
+                  <option key={f.value} value={f.value}>
+                    {f.label}
+                  </option>
+                ))}
+                {client.payroll_frequency && !PAYROLL_FREQUENCIES.some((f) => f.value === client.payroll_frequency) && (
+                  <option value={client.payroll_frequency}>{client.payroll_frequency} (existing)</option>
+                )}
+              </select>
+            </label>
             <TextField name="payroll_platform" label="Payroll platform" defaultValue={client.payroll_platform} />
           </div>
         </section>

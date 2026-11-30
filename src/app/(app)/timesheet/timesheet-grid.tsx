@@ -5,6 +5,9 @@ import Link from "next/link";
 import { logTime, deleteRow } from "./actions";
 import { StaffPicker } from "./staff-picker";
 import type { WeekDay } from "@/lib/timesheet";
+import { SignoffPanel, type SignoffInfo } from "./signoff-panel";
+
+const MIN_NOTE = 5;
 
 interface EntryFromServer {
   id: string;
@@ -92,7 +95,11 @@ export function TimesheetGrid({
   viewingName,
   staffOptions,
   selectedStaffId,
+  holidays,
+  signoff,
 }: {
+  holidays: Record<string, string>;
+  signoff: SignoffInfo;
   monday: string;
   prevWeekHref: string;
   nextWeekHref: string;
@@ -119,14 +126,24 @@ export function TimesheetGrid({
   const [quickClientId, setQuickClientId] = useState("");
   const [quickCategoryId, setQuickCategoryId] = useState("");
   const [quickNote, setQuickNote] = useState("");
+  const [quickHours, setQuickHours] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const lockedDays = days.map((d) => locks.some((l) => d.date >= l.start && d.date <= l.end));
+  const signed = signoff.signedAt !== null;
+  const lockedDays = days.map(
+    (d) =>
+      locks.some((l) => d.date >= l.start && d.date <= l.end) ||
+      (signed && d.date >= signoff.start && d.date <= signoff.end),
+  );
+  const holidayDays = days.map((d) => holidays[d.date] ?? null);
+  // A day you can't enter time on: closed pay period, signed off, or a statutory holiday.
+  const blockedDays = days.map((_, i) => lockedDays[i] || holidayDays[i] !== null);
   const anyLocked = lockedDays.some(Boolean);
 
   const todayIndex = days.findIndex((d) => d.date === todayIso);
   const preferredIndex = todayIndex >= 0 ? todayIndex : 0;
-  const defaultDayIndex = !lockedDays[preferredIndex] ? preferredIndex : lockedDays.findIndex((l) => !l);
+  const defaultDayIndex = !blockedDays[preferredIndex] ? preferredIndex : blockedDays.findIndex((l) => !l);
+  const [quickDate, setQuickDate] = useState(defaultDayIndex >= 0 ? days[defaultDayIndex].date : days[0].date);
 
   function persist(action: () => Promise<{ error?: string }>, revert: () => void) {
     setError(null);
@@ -140,48 +157,79 @@ export function TimesheetGrid({
   }
 
   function addRow() {
-    if (defaultDayIndex < 0 || !quickClientId) return;
+    if (!quickClientId) return setError("Pick a client first.");
+    const dayIndex = days.findIndex((d) => d.date === quickDate);
+    if (dayIndex < 0) return setError("Pick a date inside the week you're viewing.");
+    if (holidayDays[dayIndex]) return setError(`${quickDate} is a statutory holiday (${holidayDays[dayIndex]}).`);
+    if (lockedDays[dayIndex]) return setError("That day is in a closed or signed-off pay period.");
+    const hoursNum = Number(quickHours);
+    if (!Number.isFinite(hoursNum) || hoursNum <= 0) return setError("Enter the hours worked.");
+    const note = quickNote.trim();
+    if (note.length < MIN_NOTE) return setError(`Tell us what you worked on (at least ${MIN_NOTE} characters).`);
+
     const clientId = quickClientId === "internal" ? null : quickClientId;
     const categoryId = quickCategoryId || null;
     const key = rowKey(clientId, categoryId, null);
-    const alreadyThere = rows.some((r) => r.key === key);
-    const note = quickNote.trim();
+    const existing = rows.find((r) => r.key === key);
+    // Adding to a cell that already has time adds to it, and keeps the earlier note.
+    const priorHours = existing?.hours[dayIndex] ?? 0;
+    const priorNote = existing?.notes[dayIndex] ?? null;
+    const totalHours = priorHours + hoursNum;
+    const mergedNote = priorNote ? `${priorNote}; ${note}` : note;
 
-    if (!alreadyThere) {
-      setRows((prev) =>
-        sortRows([
-          ...prev,
-          {
-            key,
-            clientId,
-            categoryId,
-            engagementId: null,
-            clientName: clientId ? clientNames.get(clientId) ?? "Unknown client" : "Internal / Admin",
-            categoryName: categoryId ? categoryNames.get(categoryId) ?? "—" : "—",
-            engagementLabel: null,
-            hours: days.map(() => null),
-            notes: days.map((_, i) => (i === defaultDayIndex && note ? note : null)),
-          },
-        ]),
-      );
-    }
+    setError(null);
+    setRows((prev) => {
+      const patch = (r: GridRow): GridRow => ({
+        ...r,
+        hours: r.hours.map((h, i) => (i === dayIndex ? totalHours : h)),
+        notes: r.notes.map((n, i) => (i === dayIndex ? mergedNote : n)),
+      });
+      if (existing) return prev.map((r) => (r.key === key ? patch(r) : r));
+      return sortRows([
+        ...prev,
+        patch({
+          key,
+          clientId,
+          categoryId,
+          engagementId: null,
+          clientName: clientId ? clientNames.get(clientId) ?? "Unknown client" : "Internal / Admin",
+          categoryName: categoryId ? categoryNames.get(categoryId) ?? "—" : "—",
+          engagementLabel: null,
+          hours: days.map(() => null),
+          notes: days.map(() => null),
+        }),
+      ]);
+    });
 
     persist(
       () =>
         logTime({
           clientId,
           categoryId,
-          entryDate: days[defaultDayIndex].date,
-          hours: 0,
-          note: note || null,
+          entryDate: quickDate,
+          hours: totalHours,
+          note: mergedNote,
         }),
       () => {
-        if (!alreadyThere) setRows((prev) => prev.filter((r) => r.key !== key));
+        setRows((prev) =>
+          existing
+            ? prev.map((r) =>
+                r.key === key
+                  ? {
+                      ...r,
+                      hours: r.hours.map((h, i) => (i === dayIndex ? existing.hours[dayIndex] : h)),
+                      notes: r.notes.map((n, i) => (i === dayIndex ? priorNote : n)),
+                    }
+                  : r,
+              )
+            : prev.filter((r) => r.key !== key),
+        );
       },
     );
 
     setQuickClientId("");
     setQuickCategoryId("");
+    setQuickHours("");
     setQuickNote("");
   }
 
@@ -220,6 +268,10 @@ export function TimesheetGrid({
     const previous = row.notes[dayIndex];
     const next = value.trim() || null;
     if ((previous ?? null) === next) return;
+    if (!next || next.length < MIN_NOTE) {
+      setError(`Tell us what you worked on (at least ${MIN_NOTE} characters).`);
+      return;
+    }
 
     setRows((prev) =>
       prev.map((r) => (r.key === row.key ? { ...r, notes: r.notes.map((n, i) => (i === dayIndex ? next : n)) } : r)),
@@ -301,8 +353,8 @@ export function TimesheetGrid({
 
       {anyLocked && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
-          🔒 {lockedDays.every(Boolean) ? "This whole week is" : "Days marked 🔒 are"} in a closed pay period and can no
-          longer be changed. Ask an admin if something needs correcting.
+          🔒 {lockedDays.every(Boolean) ? "This whole week is" : "Days marked 🔒 are"} in a closed or signed-off pay
+          period and can no longer be changed. Ask an admin if something needs correcting.
         </div>
       )}
 
@@ -343,11 +395,33 @@ export function TimesheetGrid({
             ))}
           </select>
 
+          <input
+            type="date"
+            value={quickDate}
+            min={days[0].date}
+            max={days[6].date}
+            onChange={(e) => setQuickDate(e.target.value)}
+            title="Date worked"
+            className="rounded-md border border-slate-300 px-2 py-2 text-sm sm:w-36"
+          />
+          <input
+            type="number"
+            step="0.25"
+            min="0.25"
+            max="24"
+            value={quickHours}
+            onChange={(e) => setQuickHours(e.target.value)}
+            placeholder="Hours"
+            title="Hours worked"
+            className="rounded-md border border-slate-300 px-3 py-2 text-sm sm:w-24"
+          />
           <textarea
             value={quickNote}
             onChange={(e) => setQuickNote(e.target.value)}
-            placeholder="Optional note for today…"
+            placeholder="What did you work on?"
             rows={1}
+            required
+            minLength={MIN_NOTE}
             className="flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
           />
           <button
@@ -368,12 +442,18 @@ export function TimesheetGrid({
               <th className="px-4 py-3 font-medium">Client</th>
               <th className="px-2 py-3 font-medium">Category</th>
               {days.map((d, i) => (
-                <th key={d.label} className="px-2 py-3 text-center font-medium">
+                <th
+                  key={d.label}
+                  title={holidayDays[i] ?? undefined}
+                  className={`px-2 py-3 text-center font-medium ${holidayDays[i] ? "bg-rose-50 text-rose-500" : ""}`}
+                >
                   {d.label}
                   <div className="font-normal normal-case text-slate-300">
                     {d.dayOfMonth}
                     {lockedDays[i] && " 🔒"}
+                    {holidayDays[i] && " 🎉"}
                   </div>
+                  {holidayDays[i] && <div className="text-[10px] font-normal normal-case leading-tight text-rose-400">{holidayDays[i]}</div>}
                 </th>
               ))}
               <th className="px-3 py-3 text-right font-medium">Total</th>
@@ -398,7 +478,7 @@ export function TimesheetGrid({
                           step="0.25"
                           min="0"
                           defaultValue={h ?? ""}
-                          disabled={lockedDays[i] || readOnly}
+                          disabled={blockedDays[i] || readOnly}
                           onBlur={(e) => editHours(row, i, e.target.value)}
                           placeholder="—"
                           className="w-14 rounded-md border border-slate-200 px-1.5 py-1 text-center text-sm disabled:bg-slate-100 disabled:text-slate-400"
@@ -489,6 +569,8 @@ export function TimesheetGrid({
           </tfoot>
         </table>
       </div>
+
+      <SignoffPanel info={signoff} readOnly={readOnly} name={viewingName} />
     </div>
   );
 }

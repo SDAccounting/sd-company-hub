@@ -1,9 +1,7 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getStaffAccess, canAccess } from "@/lib/access";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { STATUS_LABEL, STATUS_STYLE } from "@/lib/cleanup";
 import type { EngagementStatus } from "@/lib/types";
 import { CleanupNav } from "../cleanup-nav";
 import { PriorityBoard, type BoardCard, type BoardColumn } from "./priority-board";
@@ -80,44 +78,17 @@ export default async function PrioritiesPage() {
           <CleanupNav active="/cleanup-ops/priorities" isAdmin={false} isEarner={isEarner} />
           <h1 className="text-lg font-semibold text-slate-900">My priorities</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Your open cleanup years in the order they need to be completed. Work from the top. Brad sets this order, so
-            ask him if something should move.
+            Your open cleanup years in the order you&apos;ll work them (1 is first). Drag a year up or down to change
+            the order, or use the ▲▼ arrows. Only you and Brad see your order.
           </p>
         </div>
-        <ol className="space-y-2">
-          {mine.map((e, i) => {
-            const c = toCard(e);
-            const pct = c.total ? Math.round((c.done / c.total) * 100) : 0;
-            return (
-              <li key={e.id} className="flex items-start gap-4 rounded-xl border border-slate-200 bg-white p-4">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-sm font-semibold text-white">
-                  {i + 1}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <Link href={`/cleanup-ops/${e.id}`} className="text-sm font-semibold text-slate-900 hover:text-slate-600">
-                    {c.client} · {c.year}
-                  </Link>
-                  <div className="mt-0.5 text-xs text-slate-500">{c.scope}</div>
-                  <div className="mt-2 flex items-center gap-3">
-                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[c.status]}`}>{STATUS_LABEL[c.status]}</span>
-                    <div className="h-1.5 w-32 overflow-hidden rounded-full bg-slate-100">
-                      <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />
-                    </div>
-                    <span className="text-xs text-slate-400">
-                      {c.done}/{c.total} steps{c.blocked > 0 && <span className="ml-2 text-red-600">{c.blocked} blocked</span>}
-                    </span>
-                  </div>
-                </div>
-                <div className="text-right text-xs text-slate-400">{c.hours ? `${c.hours.toFixed(1).replace(/\.0$/, "")} h logged` : ""}</div>
-              </li>
-            );
-          })}
-          {mine.length === 0 && (
-            <li className="rounded-xl border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-500">
-              Nothing open is assigned to you right now.
-            </li>
-          )}
-        </ol>
+        {mine.length === 0 ? (
+          <div className="rounded-xl border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-500">
+            Nothing open is assigned to you right now.
+          </div>
+        ) : (
+          <PriorityBoard initial={[{ id: access.staff.id, name: "My open years", cards: mine.map(toCard) }]} />
+        )}
       </div>
     );
   }
