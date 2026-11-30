@@ -12,6 +12,9 @@ export async function GET(request: NextRequest) {
     const supabase = await createClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
+      // Whoever arrives by an emailed link (first visit or a forgotten password)
+      // must choose a password before using anything else.
+      await supabase.auth.updateUser({ data: { must_change_password: true } });
       return NextResponse.redirect(`${origin}/auth/set-password`);
     }
   }

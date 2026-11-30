@@ -2,11 +2,13 @@
 
 import { useActionState } from "react";
 import { signIn } from "./actions";
+import { SetupLinkForm } from "./setup-link-form";
 
 export function LoginForm({ next }: { next: string }) {
   const [state, formAction, pending] = useActionState(signIn, undefined);
 
   return (
+    <>
     <form action={formAction} className="mt-6 space-y-4">
       <input type="hidden" name="next" value={next} />
       <div>
@@ -44,5 +46,7 @@ export function LoginForm({ next }: { next: string }) {
         {pending ? "Signing in…" : "Sign in"}
       </button>
     </form>
+      <SetupLinkForm />
+    </>
   );
 }
