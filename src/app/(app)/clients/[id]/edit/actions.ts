@@ -55,10 +55,14 @@ export async function updateClient(clientId: string, formData: FormData) {
     if (id) update[`${role}_name`] = nameOf(id);
   }
 
-  const { error } = await supabase.from("clients").update(update).eq("id", clientId);
+  const { data: saved, error } = await supabase.from("clients").update(update).eq("id", clientId).select("id");
 
   if (error) {
     throw new Error(`Couldn't save client: ${error.message}`);
+  }
+  // A write blocked by access rules reports no error, just zero rows changed.
+  if (!saved || saved.length === 0) {
+    throw new Error("Couldn't save client: you don't have permission to edit this client.");
   }
 
   // Billing rate: only admins/managers see or change it (the table's access rules enforce this).

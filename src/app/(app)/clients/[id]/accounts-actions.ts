@@ -4,6 +4,10 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import type { AccountKind, TaxType } from "@/lib/types";
 
+function check(error: { message: string } | null, what: string) {
+  if (error) throw new Error(`Couldn't ${what}: ${error.message}`);
+}
+
 export async function addTaxAccount(clientId: string, formData: FormData) {
   const supabase = await createClient();
 
@@ -12,7 +16,7 @@ export async function addTaxAccount(clientId: string, formData: FormData) {
     ? monthsRaw.split(",").map((m) => m.trim()).filter(Boolean)
     : null;
 
-  await supabase.from("client_tax_accounts").insert({
+  const { error } = await supabase.from("client_tax_accounts").insert({
     client_id: clientId,
     tax_type: String(formData.get("tax_type")) as TaxType,
     account_number: String(formData.get("account_number") ?? "").trim() || null,
@@ -20,33 +24,37 @@ export async function addTaxAccount(clientId: string, formData: FormData) {
     filing_months,
     we_pay: formData.get("we_pay") === "on",
   });
+  check(error, "add the tax account");
 
   revalidatePath(`/clients/${clientId}`);
 }
 
 export async function deleteTaxAccount(clientId: string, taxAccountId: string) {
   const supabase = await createClient();
-  await supabase.from("client_tax_accounts").delete().eq("id", taxAccountId);
+  const { error } = await supabase.from("client_tax_accounts").delete().eq("id", taxAccountId);
+  check(error, "remove the tax account");
   revalidatePath(`/clients/${clientId}`);
 }
 
 export async function addFinancialAccount(clientId: string, formData: FormData) {
   const supabase = await createClient();
 
-  await supabase.from("client_financial_accounts").insert({
+  const { error } = await supabase.from("client_financial_accounts").insert({
     client_id: clientId,
     kind: String(formData.get("kind")) as AccountKind,
     name: String(formData.get("name") ?? "").trim(),
     institution: String(formData.get("institution") ?? "").trim() || null,
     last4: String(formData.get("last4") ?? "").trim() || null,
   });
+  check(error, "add the account");
 
   revalidatePath(`/clients/${clientId}`);
 }
 
 export async function deleteFinancialAccount(clientId: string, accountId: string) {
   const supabase = await createClient();
-  await supabase.from("client_financial_accounts").delete().eq("id", accountId);
+  const { error } = await supabase.from("client_financial_accounts").delete().eq("id", accountId);
+  check(error, "remove the account");
   revalidatePath(`/clients/${clientId}`);
 }
 
@@ -66,7 +74,7 @@ export async function updateAccountStatement(
 ): Promise<{ error?: string }> {
   const supabase = await createClient();
   const day = (n: number | null) => (n && n >= 1 && n <= 31 ? Math.round(n) : null);
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("client_financial_accounts")
     .update({
       statement_source: input.statement_source,
@@ -78,8 +86,10 @@ export async function updateAccountStatement(
       claude_skill: input.claude_skill || null,
       source_url: input.source_url?.trim() || null,
     })
-    .eq("id", accountId);
+    .eq("id", accountId)
+    .select("id");
   if (error) return { error: error.message };
+  if (!data || data.length === 0) return { error: "You don't have permission to change this account." };
   revalidatePath(`/clients/${clientId}`);
   return {};
 }
