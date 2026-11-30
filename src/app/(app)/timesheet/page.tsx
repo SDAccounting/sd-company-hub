@@ -108,7 +108,7 @@ export default async function TimesheetPage({
     totalHours: (periodEntries ?? []).reduce((t, e) => t + Number(e.hours), 0),
     signedAt: signoff?.signed_at ?? null,
     signedHours: signoff ? Number(signoff.total_hours) : null,
-    canSign: todayISO() >= addDaysISO(period.end, -2),
+    canSign: todayISO() >= addDaysISO(period.end, -3),
   };
 
   return (

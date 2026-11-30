@@ -54,7 +54,7 @@ export function SignoffPanel({ info, readOnly, name }: { info: SignoffInfo; read
             </span>
           </label>
           {!info.canSign && (
-            <p className="mt-1 text-xs text-slate-400">Sign-off opens on the last working day of the pay period.</p>
+            <p className="mt-1 text-xs text-slate-400">Sign-off opens on the Thursday of the last week of the pay period.</p>
           )}
           {info.canSign && (
             <button

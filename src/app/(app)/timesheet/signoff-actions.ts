@@ -17,9 +17,9 @@ export async function signOffPeriod(dateInPeriod: string): Promise<{ error?: str
   const supabase = await createClient();
 
   const period = payPeriodFor(dateInPeriod, await payAnchor(supabase));
-  // Sign-off opens on the Friday before the period ends (period ends on a Sunday in practice).
-  if (todayISO() < addDaysISO(period.end, -2)) {
-    return { error: "You can sign off once the last working day of the pay period is here." };
+  // Sign-off opens on the Thursday of the last week (the period ends on a Sunday in practice).
+  if (todayISO() < addDaysISO(period.end, -3)) {
+    return { error: "Sign-off opens on the Thursday of the last week of the pay period." };
   }
 
   const { data: entries, error: readError } = await supabase
