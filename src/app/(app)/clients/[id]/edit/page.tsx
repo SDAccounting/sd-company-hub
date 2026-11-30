@@ -4,16 +4,9 @@ import { createClient } from "@/lib/supabase/server";
 import type { Client } from "@/lib/types";
 import { updateClient } from "./actions";
 import { getStaffAccess } from "@/lib/access";
+import { PAYROLL_FREQUENCIES } from "@/lib/remit";
 
 export const dynamic = "force-dynamic";
-
-const PAYROLL_FREQUENCIES = [
-  { value: "weekly", label: "Weekly" },
-  { value: "biweekly", label: "Biweekly" },
-  { value: "semi-monthly", label: "Semi-monthly" },
-  { value: "monthly", label: "Monthly" },
-  { value: "other", label: "Other" },
-];
 
 function TextField({
   name,

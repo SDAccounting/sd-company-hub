@@ -7,12 +7,9 @@ import { Tabs } from "./tabs";
 import { ClientTimesheet } from "./client-timesheet";
 import { AccountStatementForm } from "./account-statement-form";
 import { ordinal } from "@/lib/close-schedule";
-import {
-  addTaxAccount,
-  deleteTaxAccount,
-  addFinancialAccount,
-  deleteFinancialAccount,
-} from "./accounts-actions";
+import { addFinancialAccount, deleteFinancialAccount } from "./accounts-actions";
+import { RemitSchedule } from "./remit-schedule";
+import { REMIT_TYPES, type ScheduleRow } from "@/lib/remit";
 
 export const dynamic = "force-dynamic";
 
@@ -22,17 +19,6 @@ interface OpenTask {
   due_date: string | null;
   assigned_staff_name: string | null;
 }
-
-const TAX_TYPE_LABEL: Record<string, string> = {
-  hst: "HST",
-  hst_instalment: "HST Instalments",
-  wsib: "WSIB",
-  eht: "EHT",
-  payroll_remittance: "Payroll remittance",
-  corporate_instalment: "Corporate instalment",
-  qpp: "QPP",
-  other: "Other",
-};
 
 const ACCOUNT_KIND_LABEL: Record<string, string> = {
   bank: "Bank",
@@ -103,11 +89,19 @@ export default async function ClientDetailPage({
     .select("billing_rate, billing_frequency")
     .eq("client_id", id)
     .maybeSingle<{ billing_rate: number | null; billing_frequency: string | null }>();
-  const taxAccounts = taxAccountRows ?? [];
+  const scheduleRows: ScheduleRow[] = REMIT_TYPES.map((t) => {
+    const found = (taxAccountRows ?? []).find((a) => a.tax_type === t.tax);
+    return {
+      key: t.key,
+      months: found?.filing_months ?? [],
+      wePay: found?.we_pay ?? false,
+      weFile: found?.we_file ?? true,
+      accountNumber: found?.account_number ?? "",
+    };
+  });
   const financialAccounts = financialAccountRows ?? [];
 
   const hasContactInfo = client.contact_name || client.email || client.phone || client.address;
-  const boundAddTaxAccount = addTaxAccount.bind(null, client.id);
   const boundAddFinancialAccount = addFinancialAccount.bind(null, client.id);
 
   const overviewTab = (
@@ -177,64 +171,15 @@ export default async function ClientDetailPage({
         </div>
       </Card>
 
-      <Card title="Tax accounts">
-        {taxAccounts && taxAccounts.length > 0 ? (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-slate-100 text-left text-xs uppercase tracking-wide text-slate-400">
-                <th className="py-2 pr-4 font-medium">Type</th>
-                <th className="py-2 pr-4 font-medium">Account #</th>
-                <th className="py-2 pr-4 font-medium">Frequency</th>
-                <th className="py-2 pr-4 font-medium">Months</th>
-                <th className="py-2 pr-4 font-medium">We pay</th>
-                <th className="py-2"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {taxAccounts.map((t) => (
-                <tr key={t.id} className="border-b border-slate-50 last:border-0">
-                  <td className="py-2 pr-4 text-slate-900">{TAX_TYPE_LABEL[t.tax_type] ?? t.tax_type}</td>
-                  <td className="py-2 pr-4 text-slate-500">{t.account_number ?? "—"}</td>
-                  <td className="py-2 pr-4 text-slate-500">{t.frequency ?? "—"}</td>
-                  <td className="py-2 pr-4 text-slate-500">{t.filing_months?.join(", ") ?? "—"}</td>
-                  <td className="py-2 pr-4 text-slate-500">{t.we_pay ? "Yes" : "—"}</td>
-                  <td className="py-2 text-right">
-                    <form action={deleteTaxAccount.bind(null, client.id, t.id)}>
-                      <button type="submit" className="text-xs text-slate-400 hover:text-red-600">
-                        Remove
-                      </button>
-                    </form>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <EmptyState text="No tax accounts added yet." />
-        )}
-
-        <form action={boundAddTaxAccount} className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-100 pt-4 sm:grid-cols-6">
-          <select name="tax_type" className="rounded-md border border-slate-300 px-2 py-1.5 text-sm" required>
-            {Object.entries(TAX_TYPE_LABEL).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <input name="account_number" placeholder="Account #" className="rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
-          <input name="frequency" placeholder="Frequency" className="rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
-          <input name="filing_months" placeholder="Jan, Apr, Jul, Oct" className="rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
-          <label className="flex items-center gap-1.5 px-1 text-xs text-slate-600">
-            <input type="checkbox" name="we_pay" className="h-4 w-4 rounded border-slate-300 accent-slate-900" />
-            We pay
-          </label>
-          <button
-            type="submit"
-            className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
-          >
-            Add
-          </button>
-        </form>
+      <Card title="Remittance schedule">
+        <RemitSchedule
+          clientId={client.id}
+          rows={scheduleRows}
+          ownerStaffId={client.remit_owner_staff_id}
+          contactFirst={client.remit_contact_first ?? ""}
+          notes={client.remit_notes ?? ""}
+          staff={(staffRows ?? []).map((s) => ({ id: s.id, name: s.full_name }))}
+        />
       </Card>
     </div>
   );

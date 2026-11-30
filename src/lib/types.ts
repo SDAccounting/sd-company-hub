@@ -57,6 +57,9 @@ export interface Client {
   payroll_platform: string | null;
   sop_url: string | null;
   sop_content: string | null;
+  remit_owner_staff_id: string | null;
+  remit_contact_first: string | null;
+  remit_notes: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;
@@ -70,6 +73,13 @@ export type TaxType =
   | "payroll_remittance"
   | "corporate_instalment"
   | "qpp"
+  | "etd_b"
+  | "pst"
+  | "year_end"
+  | "t4"
+  | "t4a"
+  | "t5"
+  | "t5018"
   | "other";
 
 export interface ClientTaxAccount {
@@ -80,6 +90,7 @@ export interface ClientTaxAccount {
   frequency: string | null;
   filing_months: string[] | null;
   we_pay: boolean;
+  we_file: boolean;
   notes: string | null;
   created_at: string;
 }
