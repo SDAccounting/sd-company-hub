@@ -5,6 +5,7 @@ const TABS = [
   { href: "/cleanup-ops/priorities", label: "Priorities", staffLabel: "My priorities", adminOnly: false, earnerToo: true },
   { href: "/cleanup-ops/hours", label: "Hours", staffLabel: "My hours", adminOnly: false, earnerToo: true },
   { href: "/cleanup-ops/pricing", label: "Pricing", staffLabel: "Pricing", adminOnly: true, earnerToo: false },
+  { href: "/cleanup-ops/history", label: "History", staffLabel: "History", adminOnly: true, earnerToo: false },
   { href: "/cleanup-ops/finance", label: "Finance", staffLabel: "Finance", adminOnly: true, earnerToo: false },
   { href: "/cleanup-ops/commission", label: "Commission", staffLabel: "My commission", adminOnly: true, earnerToo: true },
   { href: "/cleanup-ops/intake", label: "Intake", staffLabel: "Intake", adminOnly: true, earnerToo: false },
