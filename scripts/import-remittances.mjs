@@ -43,6 +43,8 @@ const NAME_OVERRIDES = {
   "Chris Mitchell - 1001210110 ONTARIO INC.": "Chris Mitchell - Roofing",
   "Ippolito Insurance & Financial Services": "Vince Ippolito Insurance & Financial",
   "Pam Rogers": "Rogers Industrial",
+  "Nutri-Lawn": "NutriLawn",
+  // "Christmas Decor/NiteTime Decor" is the Hub's merged Christmas + Nite Time client, matched by exact name.
   "Abbey Irrigation": "Abbey Irigation",
   "Catherine A. Haber": "Catherine Haber",
   "DTF Wholesale": "DTF Transfers",
@@ -50,7 +52,7 @@ const NAME_OVERRIDES = {
 };
 // Not in the Hub yet: created as new clients under the dashboard's own name.
 const CREATE_AS_NEW = new Set([
-  "Christmas Decor/NiteTime Decor", "Framing & Art Centre", "Love Energy Consultant", "Nutri-Lawn",
+  "Framing & Art Centre", "Love Energy Consultant",
   "Parklane Investments Inc.", "SC Cabinetry", "Trillium Municipal Supplies", "Harb's Family Design Gallery",
   "Still Dynamics - Oakville",
 ]);
