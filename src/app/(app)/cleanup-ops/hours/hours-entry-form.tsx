@@ -4,11 +4,15 @@ import { useState, useTransition } from "react";
 import { logTime } from "../../timesheet/actions";
 import { todayISO } from "@/lib/timesheet";
 
+const ADMIN = "__admin__";
+
 export function HoursEntryForm({
   categoryId,
+  adminCategoryId,
   engagements,
 }: {
   categoryId: string | null;
+  adminCategoryId: string | null;
   engagements: { id: string; clientId: string; label: string }[];
 }) {
   const [engagementId, setEngagementId] = useState("");
@@ -22,17 +26,18 @@ export function HoursEntryForm({
         e.preventDefault();
         const form = e.currentTarget;
         const data = new FormData(form);
+        const isAdminTime = engagementId === ADMIN;
         const engagement = engagements.find((g) => g.id === engagementId);
         const hours = Number(data.get("hours"));
-        if (!engagement) return setError("Pick the client year the time belongs to.");
+        if (!engagement && !isAdminTime) return setError("Pick the client year the time belongs to, or Admin time.");
         if (!hours || hours <= 0) return;
         setError(null);
         setSaved(false);
         startTransition(async () => {
           const result = await logTime({
-            clientId: engagement.clientId,
-            categoryId,
-            engagementId: engagement.id,
+            clientId: engagement?.clientId ?? null,
+            categoryId: engagement ? categoryId : adminCategoryId,
+            engagementId: engagement?.id ?? null,
             entryDate: String(data.get("date") || todayISO()),
             hours,
             note: String(data.get("note") || "").trim() || null,
@@ -56,6 +61,7 @@ export function HoursEntryForm({
           className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
         >
           <option value="">Choose the cleanup year…</option>
+          <option value={ADMIN}>Admin time (not tied to a client)</option>
           {engagements.map((g) => (
             <option key={g.id} value={g.id}>
               {g.label}

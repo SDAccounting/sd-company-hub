@@ -8,13 +8,17 @@ export function HoursForm({
   clientId,
   categoryId,
   engagementId,
+  adminCategoryId,
 }: {
   clientId: string;
   categoryId: string | null;
   engagementId: string;
+  adminCategoryId: string | null;
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [isAdminTime, setIsAdminTime] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
 
   return (
     <form
@@ -27,17 +31,33 @@ export function HoursForm({
         const note = String(data.get("note") || "").trim() || null;
         if (!hours || hours <= 0) return;
         setError(null);
+        setSaved(null);
+        const adminTime = isAdminTime;
         startTransition(async () => {
-          const result = await logTime({ clientId, categoryId, engagementId, entryDate, hours, note });
+          const result = await logTime(
+            adminTime
+              ? { clientId: null, categoryId: adminCategoryId, engagementId: null, entryDate, hours, note }
+              : { clientId, categoryId, engagementId, entryDate, hours, note },
+          );
           if (result.error) {
             setError(result.error);
           } else {
             form.reset();
+            setIsAdminTime(false);
+            setSaved(adminTime ? "Logged as admin time (not tied to this client)." : "Logged.");
           }
         });
       }}
       className="flex flex-col gap-2 sm:flex-row sm:flex-wrap"
     >
+      <select
+        value={isAdminTime ? "admin" : "year"}
+        onChange={(e) => setIsAdminTime(e.target.value === "admin")}
+        className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+      >
+        <option value="year">This client year</option>
+        <option value="admin">Admin time (not for this client)</option>
+      </select>
       <input
         type="date"
         name="date"
@@ -65,6 +85,7 @@ export function HoursForm({
       >
         {pending ? "Logging…" : "Log hours"}
       </button>
+      {saved && <p className="w-full text-sm text-emerald-700">{saved}</p>}
       {error && <p className="w-full text-sm text-red-600">{error}</p>}
     </form>
   );

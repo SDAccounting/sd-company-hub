@@ -100,7 +100,7 @@ export default async function EngagementPage({
         .gt("hours", 0)
         .order("entry_date", { ascending: false })
         .returns<HoursRow[]>(),
-      supabase.from("timesheet_categories").select("id").eq("name", "Cleanup").maybeSingle<{ id: string }>(),
+      supabase.from("timesheet_categories").select("id, name").in("name", ["Cleanup", "Admin"]).returns<{ id: string; name: string }[]>(),
     ]);
 
   const staffNames = new Map((staffList ?? []).map((s) => [s.id, s.full_name as string]));
@@ -210,9 +210,14 @@ export default async function EngagementPage({
 
       <div className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Log time on this year</h2>
-        <p className="mt-0.5 text-xs text-slate-400">Also appears on your weekly timesheet — no need to enter it twice.</p>
+        <p className="mt-0.5 text-xs text-slate-400">Also appears on your weekly timesheet — no need to enter it twice. Use the dropdown for admin time that isn&apos;t for this client.</p>
         <div className="mt-3">
-          <HoursForm clientId={engagement.clients.id} categoryId={category?.id ?? null} engagementId={engagement.id} />
+          <HoursForm
+            clientId={engagement.clients.id}
+            categoryId={category?.find((c) => c.name === "Cleanup")?.id ?? null}
+            adminCategoryId={category?.find((c) => c.name === "Admin")?.id ?? null}
+            engagementId={engagement.id}
+          />
         </div>
       </div>
 

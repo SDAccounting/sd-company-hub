@@ -74,7 +74,7 @@ export default async function CleanupHoursPage({
         .order("sort_order")
         .returns<EngagementRow[]>(),
       supabase.from("cleanup_engagement_hours").select("*").returns<YearHours[]>(),
-      supabase.from("timesheet_categories").select("id").eq("name", "Cleanup").maybeSingle<{ id: string }>(),
+      supabase.from("timesheet_categories").select("id, name").in("name", ["Cleanup", "Admin"]).returns<{ id: string; name: string }[]>(),
       supabase.from("staff").select("id, full_name").order("full_name").returns<{ id: string; full_name: string }[]>(),
     ]);
 
@@ -149,7 +149,8 @@ export default async function CleanupHoursPage({
       </div>
 
       <HoursEntryForm
-        categoryId={category?.id ?? null}
+        categoryId={category?.find((c) => c.name === "Cleanup")?.id ?? null}
+        adminCategoryId={category?.find((c) => c.name === "Admin")?.id ?? null}
         engagements={(engagements ?? [])
           .map((e) => ({ id: e.id, clientId: e.client_id, label: `${e.clients?.display_name ?? "Client"} · ${e.period_label}` }))}
       />
