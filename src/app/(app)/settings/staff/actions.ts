@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStaffAccess } from "@/lib/access";
+import { sendWelcomeEmail } from "@/lib/welcome-email";
 import type { StaffRole } from "@/lib/types";
 
 async function requireAdmin() {
@@ -26,7 +27,11 @@ export async function addStaffMember(_prevState: unknown, formData: FormData) {
   }
 
   const admin = createAdminClient();
-  const { data, error } = await admin.auth.admin.inviteUserByEmail(email);
+  const { data, error } = await admin.auth.admin.createUser({
+    email,
+    email_confirm: true,
+    user_metadata: { full_name: fullName, must_change_password: true },
+  });
   if (error || !data.user) {
     return { error: error?.message ?? "Couldn't create the auth account." };
   }
@@ -39,11 +44,27 @@ export async function addStaffMember(_prevState: unknown, formData: FormData) {
     role,
   });
   if (insertError) {
+    await admin.auth.admin.deleteUser(data.user.id);
     return { error: insertError.message };
   }
 
+  const sent = await sendWelcomeEmail(email, fullName);
   revalidatePath("/settings/staff");
-  return { success: `Invited ${email}.` };
+  return sent.ok
+    ? { success: `Added ${fullName} and emailed a welcome message to ${email}.` }
+    : { success: `Added ${fullName}, but the welcome email didn't go out: ${sent.error}` };
+}
+
+export async function resendWelcomeEmail(staffId: string): Promise<{ message: string }> {
+  await requireAdmin();
+  const { data: person } = await createAdminClient()
+    .from("staff")
+    .select("full_name, email")
+    .eq("id", staffId)
+    .maybeSingle();
+  if (!person?.email) return { message: "No email on file for this person." };
+  const sent = await sendWelcomeEmail(person.email, person.full_name);
+  return { message: sent.ok ? `Welcome email sent to ${person.email}.` : sent.error };
 }
 
 export async function setStaffActive(staffId: string, active: boolean) {

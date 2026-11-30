@@ -1,7 +1,7 @@
 "use client";
 
 import { useTransition } from "react";
-import { setStaffActive, setStaffRole } from "./actions";
+import { resendWelcomeEmail, setStaffActive, setStaffRole } from "./actions";
 import type { StaffRole } from "@/lib/types";
 
 export function StaffRow({
@@ -34,6 +34,20 @@ export function StaffRow({
         <option value="manager">Manager</option>
         <option value="admin">Admin</option>
       </select>
+      {active && !isSelf && (
+        <button
+          disabled={pending}
+          onClick={() => {
+            startTransition(async () => {
+              const r = await resendWelcomeEmail(staffId);
+              alert(r.message);
+            });
+          }}
+          className="text-xs text-slate-500 hover:text-slate-900 disabled:opacity-50"
+        >
+          Send welcome email
+        </button>
+      )}
       <button
         disabled={pending || isSelf}
         onClick={() => {
