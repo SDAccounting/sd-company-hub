@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 // /api/intake/scan is called by a scheduled job with a shared secret, not a signed-in person.
-const PUBLIC_PATHS = ["/login", "/auth/callback", "/api/intake/scan"];
+const PUBLIC_PATHS = ["/login", "/auth/callback", "/api/intake/scan", "/api/cron/"];
 
 // Refreshes the Supabase auth session on every request and redirects
 // unauthenticated users to /login. Mirrors Supabase's documented Next.js
