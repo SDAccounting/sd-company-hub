@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { updateRemitCell, proofUrl, type CellAction } from "./actions";
+import { updateRemitCell, proofUrl, sendTestReminder, type CellAction } from "./actions";
 import { REMIT_BY_KEY } from "@/lib/remit";
 import {
   TYPE_BY_KEY,
@@ -72,6 +72,7 @@ export function Tracker(props: {
   const [typeFilter, setTypeFilter] = useState("all");
   const [showDone, setShowDone] = useState(false);
   const [overrideOn, setOverrideOn] = useState(false);
+  const [testMsg, setTestMsg] = useState("");
 
   const nameOf = (id: string | null) => staff.find((s) => s.id === id)?.name ?? null;
 
@@ -163,6 +164,19 @@ export function Tracker(props: {
                 {overrideOn ? "⚡ Override ON" : "⚡ Override"}
               </button>
             )}
+            {isAdmin && (
+              <button
+                onClick={async () => {
+                  setTestMsg("Sending…");
+                  setTestMsg((await sendTestReminder()).message);
+                }}
+                title="Emails you your own daily reminder so you can check how it looks"
+                className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              >
+                ✉ Send me a test reminder
+              </button>
+            )}
+            {testMsg && <span className="text-xs text-slate-500">{testMsg}</span>}
             <span className="ml-auto text-xs text-slate-400">
               {visibleRows.length} client{visibleRows.length === 1 ? "" : "s"}
             </span>

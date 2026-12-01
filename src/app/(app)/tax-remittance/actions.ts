@@ -190,6 +190,18 @@ export async function updateRemitCell(
   return {};
 }
 
+/** Admin only: emails the signed-in admin their own reminder, to check the format. */
+export async function sendTestReminder(): Promise<{ message: string }> {
+  const access = await getStaffAccess();
+  if (!access.staff || access.staff.role !== "admin") return { message: "Only admins can send a test." };
+  const { buildReminders, sendResend } = await import("@/lib/remit-reminders");
+  const { emails } = await buildReminders(true);
+  const mine = emails.find((e) => e.staffId === access.staff!.id);
+  if (!mine) return { message: "You have nothing outstanding right now, so there's no reminder to send you." };
+  const r = await sendResend({ to: mine.to, subject: `[TEST] ${mine.subject}`, html: mine.html });
+  return { message: r.ok ? `Test reminder sent to ${mine.to} (${mine.items} items).` : `Couldn't send it: ${r.error}` };
+}
+
 /** A short-lived link to a stored proof document (the bucket is private). */
 export async function proofUrl(path: string): Promise<{ url?: string; error?: string }> {
   const access = await getStaffAccess();
