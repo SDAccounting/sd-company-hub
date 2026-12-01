@@ -60,6 +60,9 @@ export interface Client {
   remit_owner_staff_id: string | null;
   remit_contact_first: string | null;
   remit_notes: string | null;
+  month_end_freq: "none" | "monthly" | "quarterly" | "annual";
+  month_end_anchor: number;
+  month_end_annual_month: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;

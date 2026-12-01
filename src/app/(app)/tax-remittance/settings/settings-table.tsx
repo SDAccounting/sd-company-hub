@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { RemitSchedule } from "../../clients/[id]/remit-schedule";
-import { REMIT_TYPES, frequencyLabel, type ScheduleRow } from "@/lib/remit";
+import { REMIT_TYPES, frequencyLabel, type MonthEndSetup, type ScheduleRow } from "@/lib/remit";
 
 export interface SettingsClient {
   id: string;
@@ -11,6 +11,7 @@ export interface SettingsClient {
   ownerId: string | null;
   contactFirst: string;
   notes: string;
+  monthEnd: MonthEndSetup;
   rows: ScheduleRow[];
 }
 
@@ -63,6 +64,7 @@ export function SettingsTable({ clients, staff }: { clients: SettingsClient[]; s
               <th className="px-3 py-3 font-medium">WSIB</th>
               <th className="px-3 py-3 font-medium">ETD</th>
               <th className="px-3 py-3 font-medium">Year-end</th>
+              <th className="px-3 py-3 font-medium">Month-end</th>
               <th className="px-3 py-3 font-medium">Other</th>
             </tr>
           </thead>
@@ -82,12 +84,13 @@ export function SettingsTable({ clients, staff }: { clients: SettingsClient[]; s
                   <Summary row={get(c, "etd")} />
                 </td>
                 <td className="px-3 py-2 font-mono text-xs">{get(c, "ye").months[0] ?? <span className="text-slate-300">—</span>}</td>
+                <td className="px-3 py-2 text-xs capitalize text-slate-600">{c.monthEnd.freq === "none" ? <span className="text-slate-300">—</span> : c.monthEnd.freq}</td>
                 <td className="max-w-48 px-3 py-2 text-xs text-slate-500">{otherOn(c).join(" · ") || <span className="text-slate-300">—</span>}</td>
               </tr>
             ))}
             {shown.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
+                <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
                   No clients match.
                 </td>
               </tr>
@@ -116,6 +119,7 @@ export function SettingsTable({ clients, staff }: { clients: SettingsClient[]; s
               ownerStaffId={editing.ownerId}
               contactFirst={editing.contactFirst}
               notes={editing.notes}
+              monthEnd={editing.monthEnd}
               staff={staff}
               startEditing
               onClose={() => setEditingId(null)}

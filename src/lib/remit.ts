@@ -55,6 +55,39 @@ export function frequencyLabel(months: string[]): string {
 
 export const sortMonths = (months: string[]): string[] => MONTHS.filter((m) => months.includes(m));
 
+// ---- Month-end close (the old dashboard's checkbox, kept until the Close Tracker replaces it) ----
+
+export type MonthEndFreq = "none" | "monthly" | "quarterly" | "annual";
+
+export interface MonthEndSetup {
+  freq: MonthEndFreq;
+  /** For quarterly: closes fall on months whose index (Jan = 0) mod 3 equals this. */
+  anchor: number;
+  /** For annual: the one close month, e.g. "Dec". */
+  annualMonth: string;
+}
+
+export const DEFAULT_MONTH_END: MonthEndSetup = { freq: "none", anchor: 0, annualMonth: "" };
+
+/** The month whose books are closed while working in `viewMonth`'s tab: the one before it. */
+export const closeMonthFor = (viewMonth: string): string => {
+  const i = MONTHS.indexOf(viewMonth as Month);
+  return MONTHS[(i - 1 + 12) % 12];
+};
+
+/** Does this client close the books for `closeMonth`? */
+export function monthEndApplies(s: MonthEndSetup, closeMonth: string): boolean {
+  if (s.freq === "none") return false;
+  if (s.freq === "monthly") return true;
+  if (s.freq === "quarterly") return MONTHS.indexOf(closeMonth as Month) % 3 === s.anchor;
+  return closeMonth === s.annualMonth;
+}
+
+export const MONTH_FULL: Record<string, string> = {
+  Jan: "January", Feb: "February", Mar: "March", Apr: "April", May: "May", Jun: "June",
+  Jul: "July", Aug: "August", Sep: "September", Oct: "October", Nov: "November", Dec: "December",
+};
+
 export const PAYROLL_FREQUENCIES = [
   { value: "weekly", label: "Weekly" },
   { value: "biweekly", label: "Biweekly" },

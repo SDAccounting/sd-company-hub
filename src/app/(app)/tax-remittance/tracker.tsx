@@ -3,8 +3,8 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { updateRemitCell, proofUrl, sendTestReminder, type CellAction } from "./actions";
-import { REMIT_BY_KEY } from "@/lib/remit";
+import { updateRemitCell, updateMonthEnd, proofUrl, sendTestReminder, type CellAction } from "./actions";
+import { REMIT_BY_KEY, MONTH_FULL } from "@/lib/remit";
 import {
   TYPE_BY_KEY,
   dueLabel,
@@ -25,6 +25,7 @@ export interface BoardRow {
   ownerId: string | null;
   notes: string;
   types: Record<string, { stateMonth: string; cell: CellData; setup: TypeSetup }>;
+  monthEnd: { applies: boolean; date: string | null; by: string | null };
 }
 
 export interface OverdueItem {
@@ -59,6 +60,8 @@ const todayISO = () => new Date().toISOString().slice(0, 10);
 export function Tracker(props: {
   view: "month" | "outstanding";
   month: string;
+  closeMonth: string;
+  closeYear: number;
   columns: string[];
   rows: BoardRow[];
   overdue: OverdueItem[];
@@ -66,13 +69,19 @@ export function Tracker(props: {
   meId: string;
   isAdmin: boolean;
 }) {
-  const { view, month, columns, rows, overdue, staff, meId, isAdmin } = props;
+  const { view, month, closeMonth, closeYear, columns, rows, overdue, staff, meId, isAdmin } = props;
   const [selected, setSelected] = useState<Selected | null>(null);
   const [ownerFilter, setOwnerFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [showDone, setShowDone] = useState(false);
   const [overrideOn, setOverrideOn] = useState(false);
   const [testMsg, setTestMsg] = useState("");
+  const [meOnly, setMeOnly] = useState(false);
+  const [mePick, setMePick] = useState<string | null>(null);
+  const [meDate, setMeDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [meError, setMeError] = useState<string | null>(null);
+  const [mePending, startMe] = useTransition();
+  const router = useRouter();
 
   const nameOf = (id: string | null) => staff.find((s) => s.id === id)?.name ?? null;
 
@@ -90,12 +99,26 @@ export function Tracker(props: {
 
   // ---------------------------- month view ----------------------------
   const rowDone = (r: BoardRow) =>
-    Object.entries(r.types).every(([key, t]) => isComplete(TYPE_BY_KEY.get(key)!, t.setup, t.cell));
+    Object.entries(r.types).every(([key, t]) => isComplete(TYPE_BY_KEY.get(key)!, t.setup, t.cell)) &&
+    (!r.monthEnd.applies || !!r.monthEnd.date);
+
+  function runMonthEnd(clientId: string, action: Parameters<typeof updateMonthEnd>[3]) {
+    setMeError(null);
+    startMe(async () => {
+      const r = await updateMonthEnd(clientId, closeMonth, closeYear, action);
+      if (r.error) setMeError(r.error);
+      else {
+        setMePick(null);
+        router.refresh();
+      }
+    });
+  }
 
   const visibleRows = rows
     .filter((r) => ownerFilter === "all" || r.ownerId === ownerFilter)
     .filter((r) => typeFilter === "all" || !!r.types[typeFilter])
-    .filter((r) => showDone || !rowDone(r));
+    .filter((r) => !meOnly || (r.monthEnd.applies && !r.monthEnd.date))
+    .filter((r) => meOnly || showDone || !rowDone(r));
 
   const totals = columns.map((key) => {
     let total = 0;
@@ -108,6 +131,8 @@ export function Tracker(props: {
     }
     return { key, total, done };
   });
+  const meRows = rows.filter((r) => r.monthEnd.applies);
+  const meDone = meRows.filter((r) => r.monthEnd.date).length;
   const all = totals.reduce((a, t) => ({ total: a.total + t.total, done: a.done + t.done }), { total: 0, done: 0 });
   const pct = (d: number, t: number) => (t === 0 ? 100 : Math.round((d / t) * 100));
   const bar = (p: number) => (p === 100 ? "bg-emerald-500" : p > 0 ? "bg-amber-500" : "bg-red-400");
@@ -120,7 +145,7 @@ export function Tracker(props: {
       {view === "month" && (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-            {[...totals.map((t) => ({ label: REMIT_BY_KEY.get(t.key)!.label.replace(/ \(.*\)$/, ""), ...t })), { label: "Overall", key: "all", ...all }].map((t) => (
+            {[...totals.map((t) => ({ label: REMIT_BY_KEY.get(t.key)!.label.replace(/ \(.*\)$/, ""), ...t })), ...(meRows.length > 0 ? [{ label: `${closeMonth} month-end`, key: "me", total: meRows.length, done: meDone }] : []), { label: "Overall", key: "all", ...all }].map((t) => (
               <div key={t.key} className={`rounded-xl border bg-white p-3 ${t.key === "all" ? "border-slate-300" : "border-slate-200"}`}>
                 <div className="truncate text-xs uppercase tracking-wide text-slate-400">{t.label}</div>
                 <div className="mt-1 text-lg font-semibold text-slate-900">
@@ -155,6 +180,9 @@ export function Tracker(props: {
             <button onClick={() => setShowDone(!showDone)} className={`rounded-md border px-3 py-1.5 text-xs font-medium ${showDone ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 text-slate-600"}`}>
               {showDone ? "Hide completed" : "Show completed"}
             </button>
+            <button onClick={() => setMeOnly(!meOnly)} className={`rounded-md border px-3 py-1.5 text-xs font-medium ${meOnly ? "border-violet-600 bg-violet-600 text-white" : "border-slate-300 text-slate-600"}`}>
+              Month-end only
+            </button>
             {isAdmin && (
               <button
                 onClick={() => setOverrideOn(!overrideOn)}
@@ -182,11 +210,15 @@ export function Tracker(props: {
             </span>
           </div>
 
+          {meError && <p className="text-sm text-red-600">{meError}</p>}
           <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-400">
                   <th className="px-4 py-3 font-medium">Client</th>
+                  <th className="px-2 py-3 text-center font-medium" title="The books for the previous month, closed while working in this tab">
+                    {MONTH_FULL[closeMonth]} month-end
+                  </th>
                   {columns.map((k) => (
                     <th key={k} className="px-2 py-3 text-center font-medium">
                       {REMIT_BY_KEY.get(k)!.label.replace(/ \(.*\)$/, "")}
@@ -198,7 +230,7 @@ export function Tracker(props: {
               <tbody>
                 {visibleRows.length === 0 && (
                   <tr>
-                    <td colSpan={columns.length + 2} className="px-4 py-10 text-center text-slate-400">
+                    <td colSpan={columns.length + 3} className="px-4 py-10 text-center text-slate-400">
                       ✓ Nothing outstanding for {month}.
                     </td>
                   </tr>
@@ -208,6 +240,52 @@ export function Tracker(props: {
                     <td className="px-4 py-2">
                       <div className="font-medium text-slate-900">{r.name}</div>
                       <div className="text-xs text-slate-400">{nameOf(r.ownerId) ?? "No owner"}</div>
+                    </td>
+                    <td className="px-2 py-2 text-center">
+                      {!r.monthEnd.applies ? (
+                        <span className="text-slate-200" title="Not a close month for this client">
+                          —
+                        </span>
+                      ) : r.monthEnd.date ? (
+                        isAdmin ? (
+                          <span className="inline-flex items-center gap-1">
+                            <input
+                              type="date"
+                              defaultValue={r.monthEnd.date}
+                              disabled={mePending}
+                              onBlur={(e) => e.target.value && e.target.value !== r.monthEnd.date && runMonthEnd(r.clientId, { kind: "change", date: e.target.value })}
+                              title={`Closed by ${nameOf(r.monthEnd.by) ?? "someone"}. You can change the date.`}
+                              className="rounded-md border border-slate-300 px-1.5 py-1 text-xs"
+                            />
+                            <button disabled={mePending} onClick={() => confirm("Reopen this month-end?") && runMonthEnd(r.clientId, { kind: "clear" })} className="text-xs text-slate-400 hover:text-red-600" title="Reopen">
+                              ×
+                            </button>
+                          </span>
+                        ) : (
+                          <span className="text-xs font-bold text-emerald-600" title={`Closed ${r.monthEnd.date} by ${nameOf(r.monthEnd.by) ?? "someone"}. Locked.`}>
+                            ✓ {new Date(`${r.monthEnd.date}T00:00:00Z`).toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: "UTC" })}
+                          </span>
+                        )
+                      ) : mePick === r.clientId ? (
+                        <span className="inline-flex items-center gap-1">
+                          <input type="date" value={meDate} onChange={(e) => setMeDate(e.target.value)} className="rounded-md border border-slate-300 px-1.5 py-1 text-xs" />
+                          <button disabled={mePending} onClick={() => runMonthEnd(r.clientId, { kind: "complete", date: meDate })} className="rounded bg-emerald-600 px-2 py-1 text-xs font-medium text-white disabled:opacity-50">
+                            Confirm
+                          </button>
+                          <button onClick={() => setMePick(null)} className="text-xs text-slate-400">
+                            ×
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            setMePick(r.clientId);
+                            setMeDate(new Date().toISOString().slice(0, 10));
+                          }}
+                          title={`Click to set the ${MONTH_FULL[closeMonth]} close date`}
+                          className="h-5 w-5 rounded border-2 border-slate-300 hover:border-emerald-500"
+                        />
+                      )}
                     </td>
                     {columns.map((k) => {
                       const t = r.types[k];

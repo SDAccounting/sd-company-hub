@@ -190,6 +190,83 @@ export async function updateRemitCell(
   return {};
 }
 
+/**
+ * The month-end close checkbox. Anyone can close a month once; after that only an
+ * admin can change the date or reopen it (as in the old dashboard).
+ */
+export async function updateMonthEnd(
+  clientId: string,
+  closeMonth: string,
+  closeYear: number,
+  action: { kind: "complete"; date: string } | { kind: "change"; date: string } | { kind: "clear" },
+): Promise<{ error?: string }> {
+  const access = await getStaffAccess();
+  if (!access.staff) return { error: "Not signed in." };
+  const me = access.staff;
+  if (!(MONTHS as readonly string[]).includes(closeMonth)) return { error: "Unknown month." };
+  const thisYear = new Date().getFullYear();
+  if (closeYear !== thisYear && closeYear !== thisYear - 1) return { error: "That year isn't open." };
+
+  const supabase = await createClient();
+  const [{ data: client }, { data: existing }] = await Promise.all([
+    supabase.from("clients").select("display_name").eq("id", clientId).maybeSingle<{ display_name: string }>(),
+    supabase
+      .from("remit_cells")
+      .select("filed_date")
+      .eq("client_id", clientId)
+      .eq("year", closeYear)
+      .eq("month", closeMonth)
+      .eq("field_type", "monthend")
+      .maybeSingle<{ filed_date: string | null }>(),
+  ]);
+  if (!client) return { error: "Client not found." };
+  const closed = !!existing?.filed_date;
+
+  let patch: { filed_date: string | null; filed_staff_id: string | null };
+  let label: string;
+  let detail = "";
+  if (action.kind === "complete") {
+    if (closed) return { error: "That month is already closed." };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(action.date)) return { error: "Pick the close date." };
+    patch = { filed_date: action.date, filed_staff_id: me.id };
+    label = "Month-end complete";
+    detail = action.date;
+  } else {
+    if (me.role !== "admin") return { error: "Only an admin can change a closed month." };
+    if (action.kind === "change") {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(action.date)) return { error: "Pick the close date." };
+      patch = { filed_date: action.date, filed_staff_id: me.id };
+      label = "Month-end close date changed";
+      detail = action.date;
+    } else {
+      patch = { filed_date: null, filed_staff_id: null };
+      label = "Month-end cleared";
+    }
+  }
+
+  const { error } = await supabase
+    .from("remit_cells")
+    .upsert(
+      { client_id: clientId, year: closeYear, month: closeMonth, field_type: "monthend", ...patch, updated_at: new Date().toISOString() },
+      { onConflict: "client_id,year,month,field_type" },
+    );
+  if (error) return { error: error.message };
+
+  await supabase.from("remit_audit_log").insert({
+    staff_id: me.id,
+    staff_name: me.full_name,
+    action: label,
+    client_id: clientId,
+    client_name: client.display_name,
+    month: closeMonth,
+    field_type: "monthend",
+    detail,
+  });
+
+  revalidatePath("/tax-remittance");
+  return {};
+}
+
 /** Admin only: emails the signed-in admin their own reminder, to check the format. */
 export async function sendTestReminder(): Promise<{ message: string }> {
   const access = await getStaffAccess();

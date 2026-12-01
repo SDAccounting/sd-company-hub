@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getStaffAccess } from "@/lib/access";
-import { MONTHS, REMIT_BY_TAX, type Month } from "@/lib/remit";
+import { MONTHS, REMIT_BY_TAX, closeMonthFor, monthEndApplies, type Month } from "@/lib/remit";
 import { CELL_COLUMNS, rowToCell, type CellRow } from "@/lib/remit-db";
 import { TYPE_BY_KEY, TYPE_ORDER, isComplete, yeStateMonth, type CellData, type TypeSetup } from "@/lib/remit-logic";
 import { Tracker, type BoardRow, type OverdueItem } from "./tracker";
@@ -13,6 +13,9 @@ interface ClientRow {
   display_name: string;
   remit_owner_staff_id: string | null;
   remit_notes: string | null;
+  month_end_freq: "none" | "monthly" | "quarterly" | "annual";
+  month_end_anchor: number;
+  month_end_annual_month: string | null;
 }
 
 interface TaxRow {
@@ -34,11 +37,15 @@ export default async function TaxRemittancePage({ searchParams }: { searchParams
   const month: Month = (MONTHS as readonly string[]).includes(m ?? "") ? (m as Month) : MONTHS[currentMonthIdx];
   const view = tab === "outstanding" ? "outstanding" : "month";
 
+  // Working in a month's tab means closing the previous month's books (Dec's close is worked in January).
+  const closeMonth = closeMonthFor(month);
+  const closeYear = month === "Jan" ? year - 1 : year;
+
   const supabase = await createClient();
-  const [{ data: clients }, { data: taxRows }, { data: cellRows }, { data: staff }] = await Promise.all([
+  const [{ data: clients }, { data: taxRows }, { data: cellRows }, { data: staff }, { data: closeRows }] = await Promise.all([
     supabase
       .from("clients")
-      .select("id, display_name, remit_owner_staff_id, remit_notes")
+      .select("id, display_name, remit_owner_staff_id, remit_notes, month_end_freq, month_end_anchor, month_end_annual_month")
       .eq("status", "active")
       .order("display_name")
       .returns<ClientRow[]>(),
@@ -48,7 +55,15 @@ export default async function TaxRemittancePage({ searchParams }: { searchParams
       .returns<TaxRow[]>(),
     supabase.from("remit_cells").select(CELL_COLUMNS).eq("year", year).returns<CellRow[]>(),
     supabase.from("staff").select("id, full_name").eq("active", true).order("full_name").returns<{ id: string; full_name: string }[]>(),
+    supabase
+      .from("remit_cells")
+      .select("client_id, filed_date, filed_staff_id")
+      .eq("field_type", "monthend")
+      .eq("year", closeYear)
+      .eq("month", closeMonth)
+      .returns<{ client_id: string; filed_date: string | null; filed_staff_id: string | null }[]>(),
   ]);
+  const closes = new Map((closeRows ?? []).filter((r) => r.filed_date).map((r) => [r.client_id, r]));
 
   // client -> key -> setup
   const setups = new Map<string, Map<string, TypeSetup>>();
@@ -69,8 +84,12 @@ export default async function TaxRemittancePage({ searchParams }: { searchParams
   const overdue: OverdueItem[] = [];
 
   for (const c of clients ?? []) {
-    const mine = setups.get(c.id);
-    if (!mine) continue;
+    const mine = setups.get(c.id) ?? new Map<string, TypeSetup>();
+    const meApplies = monthEndApplies(
+      { freq: c.month_end_freq, anchor: c.month_end_anchor, annualMonth: c.month_end_annual_month ?? "" },
+      closeMonth,
+    );
+    if (mine.size === 0 && !meApplies) continue;
 
     const types: BoardRow["types"] = {};
     for (const [key, setup] of mine) {
@@ -119,12 +138,13 @@ export default async function TaxRemittancePage({ searchParams }: { searchParams
       ownerId: c.remit_owner_staff_id,
       notes: c.remit_notes ?? "",
       types,
+      monthEnd: { applies: meApplies, date: closes.get(c.id)?.filed_date ?? null, by: closes.get(c.id)?.filed_staff_id ?? null },
     });
   }
 
   overdue.sort((a, b) => a.month === b.month ? a.clientName.localeCompare(b.clientName) : MONTHS.indexOf(a.month as Month) - MONTHS.indexOf(b.month as Month));
 
-  const monthRows = rows.filter((r) => Object.keys(r.types).length > 0);
+  const monthRows = rows.filter((r) => Object.keys(r.types).length > 0 || r.monthEnd.applies);
   const columns = TYPE_ORDER.filter((k) => monthRows.some((r) => r.types[k]));
 
   const tabClass = (active: boolean) =>
@@ -163,6 +183,8 @@ export default async function TaxRemittancePage({ searchParams }: { searchParams
       <Tracker
         view={view}
         month={month}
+        closeMonth={closeMonth}
+        closeYear={closeYear}
         columns={columns}
         rows={monthRows}
         overdue={overdue}

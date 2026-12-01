@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getStaffAccess } from "@/lib/access";
-import { REMIT_BY_KEY, MONTHS, frequencyLabel, sortMonths, type ScheduleRow } from "@/lib/remit";
+import { REMIT_BY_KEY, MONTHS, frequencyLabel, sortMonths, type MonthEndSetup, type ScheduleRow } from "@/lib/remit";
 
 /**
  * Saves a client's whole remittance schedule from the Tax & Payroll editor.
@@ -11,7 +11,7 @@ import { REMIT_BY_KEY, MONTHS, frequencyLabel, sortMonths, type ScheduleRow } fr
  */
 export async function saveRemitSchedule(
   clientId: string,
-  input: { ownerStaffId: string | null; contactFirst: string; notes: string; rows: ScheduleRow[] },
+  input: { ownerStaffId: string | null; contactFirst: string; notes: string; rows: ScheduleRow[]; monthEnd: MonthEndSetup },
 ): Promise<{ error?: string }> {
   const access = await getStaffAccess();
   if (!access.staff) return { error: "Not signed in." };
@@ -70,6 +70,9 @@ export async function saveRemitSchedule(
       remit_owner_staff_id: input.ownerStaffId || null,
       remit_contact_first: input.contactFirst.trim() || null,
       remit_notes: input.notes.trim() || null,
+      month_end_freq: input.monthEnd.freq,
+      month_end_anchor: Math.min(2, Math.max(0, Math.round(input.monthEnd.anchor))),
+      month_end_annual_month: input.monthEnd.freq === "annual" && input.monthEnd.annualMonth ? input.monthEnd.annualMonth : null,
     })
     .eq("id", clientId)
     .select("id");

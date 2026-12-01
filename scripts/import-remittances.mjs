@@ -146,6 +146,8 @@ const clientFiles = new Map(
   srcPay.filter((r) => r.config_key.endsWith("|nofile")).map((r) => [r.config_key.replace(/\|nofile$/, ""), r.config_value !== "true"]),
 );
 
+const meFlags = new Set(srcPay.filter((r) => r.config_value === "true").map((r) => r.config_key));
+
 let scheduleRows = 0;
 let clientUpdates = 0;
 for (const c of srcClients) {
@@ -178,6 +180,11 @@ for (const c of srcClients) {
   }
 
   clientUpdates++;
+  // Month-end close settings, kept in the old pay_config as me_* flags.
+  const flag = (k) => meFlags.has(`${c.name}|${k}`);
+  const meFreq = flag("me_freq_none") ? "none" : flag("me_freq_annual") ? "annual" : flag("me_freq_quarterly") || flag("me_quarterly") ? "quarterly" : "monthly";
+  const meAnchor = flag("me_qa_mar") ? 2 : flag("me_qa_feb") ? 1 : flag("me_qa_jan") ? 0 : flag("me_quarterly") ? 2 : 0;
+  const meAnnual = MONTHS.find((mo) => flag(`me_am_${mo}`)) ?? null;
   if (COMMIT) {
     const { error } = await hub
       .from("clients")
@@ -185,6 +192,9 @@ for (const c of srcClients) {
         remit_owner_staff_id: staffByName(c.owner_name || c.staff),
         remit_contact_first: c.contact_first || null,
         remit_notes: c.notes || null,
+        month_end_freq: meFreq,
+        month_end_anchor: meAnchor,
+        month_end_annual_month: meAnnual,
       })
       .eq("id", clientId);
     if (error) throw new Error(`${c.name} details: ${error.message}`);

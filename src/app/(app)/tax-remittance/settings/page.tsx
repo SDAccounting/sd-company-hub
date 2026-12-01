@@ -13,6 +13,9 @@ interface ClientRow {
   remit_owner_staff_id: string | null;
   remit_contact_first: string | null;
   remit_notes: string | null;
+  month_end_freq: "none" | "monthly" | "quarterly" | "annual";
+  month_end_anchor: number;
+  month_end_annual_month: string | null;
 }
 
 export default async function RemittanceSettingsPage() {
@@ -23,7 +26,7 @@ export default async function RemittanceSettingsPage() {
   const [{ data: clients }, { data: taxRows }, { data: staff }] = await Promise.all([
     supabase
       .from("clients")
-      .select("id, display_name, email, remit_owner_staff_id, remit_contact_first, remit_notes")
+      .select("id, display_name, email, remit_owner_staff_id, remit_contact_first, remit_notes, month_end_freq, month_end_anchor, month_end_annual_month")
       .eq("status", "active")
       .order("display_name")
       .returns<ClientRow[]>(),
@@ -50,6 +53,7 @@ export default async function RemittanceSettingsPage() {
     ownerId: c.remit_owner_staff_id,
     contactFirst: c.remit_contact_first ?? "",
     notes: c.remit_notes ?? "",
+    monthEnd: { freq: c.month_end_freq, anchor: c.month_end_anchor, annualMonth: c.month_end_annual_month ?? "" },
     rows: REMIT_TYPES.map((t) => byClient.get(c.id)?.get(t.key) ?? { key: t.key, months: [], wePay: false, weFile: true, accountNumber: "" }),
   }));
 

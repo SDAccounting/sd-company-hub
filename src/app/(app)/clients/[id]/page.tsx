@@ -178,6 +178,7 @@ export default async function ClientDetailPage({
           ownerStaffId={client.remit_owner_staff_id}
           contactFirst={client.remit_contact_first ?? ""}
           notes={client.remit_notes ?? ""}
+          monthEnd={{ freq: client.month_end_freq ?? "none", anchor: client.month_end_anchor ?? 0, annualMonth: client.month_end_annual_month ?? "" }}
           staff={(staffRows ?? []).map((s) => ({ id: s.id, name: s.full_name }))}
         />
       </Card>

@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveRemitSchedule } from "./remit-actions";
-import { MONTHS, PRESETS, REMIT_TYPES, frequencyLabel, sortMonths, type RemitType, type ScheduleRow } from "@/lib/remit";
+import { MONTHS, PRESETS, REMIT_TYPES, frequencyLabel, sortMonths, type MonthEndSetup, type RemitType, type ScheduleRow } from "@/lib/remit";
 
 interface Props {
   clientId: string;
@@ -11,6 +11,7 @@ interface Props {
   ownerStaffId: string | null;
   contactFirst: string;
   notes: string;
+  monthEnd: MonthEndSetup;
   staff: { id: string; name: string }[];
   /** Open straight into the editor (used by the tracker's Settings tab). */
   startEditing?: boolean;
@@ -27,6 +28,7 @@ export function RemitSchedule(props: Props) {
   const [owner, setOwner] = useState(props.ownerStaffId ?? "");
   const [contactFirst, setContactFirst] = useState(props.contactFirst);
   const [notes, setNotes] = useState(props.notes);
+  const [monthEnd, setMonthEnd] = useState<MonthEndSetup>(props.monthEnd);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -39,6 +41,7 @@ export function RemitSchedule(props: Props) {
     setOwner(props.ownerStaffId ?? "");
     setContactFirst(props.contactFirst);
     setNotes(props.notes);
+    setMonthEnd(props.monthEnd);
     setError(null);
     setEditing(false);
     props.onClose?.();
@@ -47,7 +50,7 @@ export function RemitSchedule(props: Props) {
   function save() {
     setError(null);
     startTransition(async () => {
-      const result = await saveRemitSchedule(props.clientId, { ownerStaffId: owner || null, contactFirst, notes, rows });
+      const result = await saveRemitSchedule(props.clientId, { ownerStaffId: owner || null, contactFirst, notes, rows, monthEnd });
       if (result.error) setError(result.error);
       else {
         setEditing(false);
@@ -66,6 +69,16 @@ export function RemitSchedule(props: Props) {
           <div className="text-sm text-slate-500">
             Owner: <span className="font-medium text-slate-900">{staffName(props.ownerStaffId) ?? "—"}</span>
             {props.contactFirst && <> · Contact first name: <span className="text-slate-900">{props.contactFirst}</span></>}
+            {" · "}Month-end close:{" "}
+            <span className="text-slate-900">
+              {props.monthEnd.freq === "none"
+                ? "not tracked"
+                : props.monthEnd.freq === "annual"
+                  ? `annual (${props.monthEnd.annualMonth})`
+                  : props.monthEnd.freq === "quarterly"
+                    ? `quarterly (${["Jan/Apr/Jul/Oct", "Feb/May/Aug/Nov", "Mar/Jun/Sep/Dec"][props.monthEnd.anchor]})`
+                    : "monthly"}
+            </span>
           </div>
           <button onClick={() => setEditing(true)} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
             Edit schedule
@@ -250,6 +263,39 @@ export function RemitSchedule(props: Props) {
         </div>
         <div className="mt-3 space-y-3">
           {others.filter((t) => isOn(t) && t.kind !== "january").map((t) => renderSection(t))}
+        </div>
+      </div>
+
+      <div className="rounded-lg border border-slate-200 p-3">
+        <h3 className="text-sm font-semibold text-slate-900">Month-end close</h3>
+        <p className="mt-0.5 text-xs text-slate-400">The checkbox on the tracker for closing the previous month&apos;s books.</p>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {([["none", "Not tracked"], ["monthly", "Monthly"], ["quarterly", "Quarterly"], ["annual", "Annual"]] as const).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setMonthEnd({ ...monthEnd, freq: k, annualMonth: k === "annual" && !monthEnd.annualMonth ? "Dec" : monthEnd.annualMonth })}
+              className={`rounded-md border px-2.5 py-1 text-xs font-medium ${monthEnd.freq === k ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 text-slate-600 hover:bg-slate-50"}`}
+            >
+              {label}
+            </button>
+          ))}
+          {monthEnd.freq === "quarterly" && (
+            <select value={monthEnd.anchor} onChange={(e) => setMonthEnd({ ...monthEnd, anchor: Number(e.target.value) })} className="rounded-md border border-slate-300 px-2 py-1 text-xs">
+              <option value={0}>Closes Jan / Apr / Jul / Oct</option>
+              <option value={1}>Closes Feb / May / Aug / Nov</option>
+              <option value={2}>Closes Mar / Jun / Sep / Dec</option>
+            </select>
+          )}
+          {monthEnd.freq === "annual" && (
+            <select value={monthEnd.annualMonth} onChange={(e) => setMonthEnd({ ...monthEnd, annualMonth: e.target.value })} className="rounded-md border border-slate-300 px-2 py-1 text-xs">
+              {MONTHS.map((m) => (
+                <option key={m} value={m}>
+                  Closes {m}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
       </div>
 
