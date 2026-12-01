@@ -6,7 +6,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 
-const old = createClient(process.env.REMIT_SOURCE_URL, process.env.REMIT_SOURCE_KEY, { auth: { persistSession: false } });
+const old = createClient(process.env.REMIT_SOURCE_URL, process.env.REMIT_SOURCE_SERVICE_KEY ?? process.env.REMIT_SOURCE_KEY, { auth: { persistSession: false } });
 const hub = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 
 const { data: cells, error } = await hub.from("remit_cells").select("id, filed_proof").not("filed_proof", "is", null);
