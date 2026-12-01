@@ -12,13 +12,17 @@ interface Props {
   contactFirst: string;
   notes: string;
   staff: { id: string; name: string }[];
+  /** Open straight into the editor (used by the tracker's Settings tab). */
+  startEditing?: boolean;
+  /** Called after Save or Cancel, e.g. to close a modal. */
+  onClose?: () => void;
 }
 
 const inputCls = "mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none";
 
 export function RemitSchedule(props: Props) {
   const router = useRouter();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(props.startEditing ?? false);
   const [rows, setRows] = useState<ScheduleRow[]>(props.rows);
   const [owner, setOwner] = useState(props.ownerStaffId ?? "");
   const [contactFirst, setContactFirst] = useState(props.contactFirst);
@@ -37,6 +41,7 @@ export function RemitSchedule(props: Props) {
     setNotes(props.notes);
     setError(null);
     setEditing(false);
+    props.onClose?.();
   }
 
   function save() {
@@ -47,6 +52,7 @@ export function RemitSchedule(props: Props) {
       else {
         setEditing(false);
         router.refresh();
+        props.onClose?.();
       }
     });
   }

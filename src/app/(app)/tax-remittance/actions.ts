@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getStaffAccess } from "@/lib/access";
 import { MONTHS, REMIT_BY_KEY } from "@/lib/remit";
 import { rowToCell, CELL_COLUMNS, type CellRow } from "@/lib/remit-db";
-import { isApprovedCell, stageLabels, workDone, type TypeSetup } from "@/lib/remit-logic";
+import { isApprovedCell, stageLabels, stagesFor, workDone, type TypeSetup } from "@/lib/remit-logic";
 
 export type CellAction =
   | { kind: "prereview" }
@@ -16,7 +16,8 @@ export type CellAction =
   | { kind: "amount"; amount: number | null }
   | { kind: "proof"; path: string }
   | { kind: "approve" }
-  | { kind: "clearApproval" };
+  | { kind: "clearApproval" }
+  | { kind: "forceComplete" };
 
 const STAGE_COLS = {
   filed: ["filed_date", "filed_staff_id"],
@@ -29,11 +30,13 @@ export async function updateRemitCell(
   month: string,
   field: string,
   action: CellAction,
+  overrideRequested = false,
 ): Promise<{ error?: string }> {
   const access = await getStaffAccess();
   if (!access.staff) return { error: "Not signed in." };
   const me = access.staff;
-  const override = me.role === "admin"; // admins can act on anything (the old "Master Override")
+  // The old "Master Override": only an admin who has switched it on can skip the usual restrictions.
+  const override = me.role === "admin" && overrideRequested;
 
   const type = REMIT_BY_KEY.get(field);
   if (!type || !(MONTHS as readonly string[]).includes(month)) return { error: "Unknown remittance." };
@@ -139,6 +142,19 @@ export async function updateRemitCell(
       break;
     }
 
+    case "forceComplete": {
+      if (!override) return { error: "Switch Override on first." };
+      const s = stagesFor(type, setup, cell);
+      if (!cell.prereviewBy) patch.prereview_staff_id = me.id;
+      if (s.needFiled && !cell.filed) { patch.filed_date = today; patch.filed_staff_id = me.id; }
+      if (s.needPaid && !cell.paid) { patch.paid_date = today; patch.paid_staff_id = me.id; }
+      if (!cell.notified) { patch.notified_date = today; patch.notified_staff_id = me.id; }
+      patch.reviewed_staff_id = me.id;
+      patch.reviewed_date = today;
+      auditAction = "Force completed (override)";
+      break;
+    }
+
     case "clearApproval": {
       const approver = cell.approvedBy;
       if (!override && approver !== me.id) return { error: "Only the approver can clear that." };
@@ -162,7 +178,7 @@ export async function updateRemitCell(
   await supabase.from("remit_audit_log").insert({
     staff_id: me.id,
     staff_name: me.full_name,
-    action: auditAction,
+    action: override && action.kind !== "forceComplete" ? `${auditAction} (override)` : auditAction,
     client_id: clientId,
     client_name: client.display_name,
     month,

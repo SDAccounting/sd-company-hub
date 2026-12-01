@@ -71,6 +71,7 @@ export function Tracker(props: {
   const [ownerFilter, setOwnerFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [showDone, setShowDone] = useState(false);
+  const [overrideOn, setOverrideOn] = useState(false);
 
   const nameOf = (id: string | null) => staff.find((s) => s.id === id)?.name ?? null;
 
@@ -153,6 +154,15 @@ export function Tracker(props: {
             <button onClick={() => setShowDone(!showDone)} className={`rounded-md border px-3 py-1.5 text-xs font-medium ${showDone ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 text-slate-600"}`}>
               {showDone ? "Hide completed" : "Show completed"}
             </button>
+            {isAdmin && (
+              <button
+                onClick={() => setOverrideOn(!overrideOn)}
+                title="Lets you sign off on anything, skipping the usual restrictions"
+                className={`rounded-md border px-3 py-1.5 text-xs font-bold ${overrideOn ? "border-amber-500 bg-amber-500 text-white" : "border-amber-300 text-amber-700 hover:bg-amber-50"}`}
+              >
+                {overrideOn ? "⚡ Override ON" : "⚡ Override"}
+              </button>
+            )}
             <span className="ml-auto text-xs text-slate-400">
               {visibleRows.length} client{visibleRows.length === 1 ? "" : "s"}
             </span>
@@ -279,7 +289,7 @@ export function Tracker(props: {
           setup={live.setup}
           staff={staff}
           meId={meId}
-          isAdmin={isAdmin}
+          override={isAdmin && overrideOn}
           onClose={() => setSelected(null)}
         />
       )}
@@ -317,7 +327,7 @@ function CellPanel({
   setup,
   staff,
   meId,
-  isAdmin,
+  override,
   onClose,
 }: {
   selected: Selected;
@@ -325,7 +335,7 @@ function CellPanel({
   setup: TypeSetup;
   staff: { id: string; name: string }[];
   meId: string;
-  isAdmin: boolean;
+  override: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -343,14 +353,14 @@ function CellPanel({
 
   const isOwner = selected.ownerId === meId;
   const reviewedMyself = cell.prereviewBy === meId;
-  const canWork = isAdmin || (isOwner && !reviewedMyself);
+  const canWork = override || (isOwner && !reviewedMyself);
   const hasReview = !!cell.prereviewBy;
   const needsProof = s.needFiled && selected.field !== "ye" && !cell.nil && setup.weFile;
 
   function run(action: CellAction) {
     setError(null);
     startTransition(async () => {
-      const r = await updateRemitCell(selected.clientId, selected.month, selected.field, action);
+      const r = await updateRemitCell(selected.clientId, selected.month, selected.field, action, override);
       if (r.error) setError(r.error);
       else router.refresh();
     });
@@ -400,7 +410,7 @@ function CellPanel({
             <span className="text-xs italic text-slate-400">{gateMsg}</span>
           ) : !canWork ? (
             <span className="text-xs italic text-slate-400">{reviewedMyself ? "You reviewed this, so someone else does the work" : "Handled by the owner"}</span>
-          ) : proofRequired && !cell.proof && !isAdmin ? (
+          ) : proofRequired && !cell.proof && !override ? (
             <>
               <label className="cursor-pointer text-xs font-semibold text-blue-600 underline">
                 {uploading ? "Uploading…" : "⬆ Upload proof of filing"}
@@ -457,7 +467,7 @@ function CellPanel({
 
   const ready = workDone(type, setup, cell);
   const filer = cell.filed?.by ?? cell.notified?.by ?? selected.ownerId;
-  const canApprove = isAdmin || (hasReview && ready && filer !== meId);
+  const canApprove = override || (hasReview && ready && filer !== meId);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -478,10 +488,20 @@ function CellPanel({
           </button>
         </div>
 
+        {override && (
+          <div className="mt-3 flex items-center justify-between rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            <span>⚡ Override is on: restrictions are skipped.</span>
+            {!isComplete(type, setup, cell) && (
+              <button disabled={pending} onClick={() => run({ kind: "forceComplete" })} className="rounded bg-amber-500 px-2.5 py-1 font-semibold text-white hover:bg-amber-600 disabled:opacity-50">
+                ⚡ Force complete
+              </button>
+            )}
+          </div>
+        )}
         {cell.autoCleared && (
           <p className="mt-3 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">
             This was closed out by the old dashboard&apos;s bulk backlog clear, so it counts as complete.
-            {isAdmin && (
+            {override && (
               <button disabled={pending} onClick={() => run({ kind: "clearApproval" })} className="ml-2 underline">
                 Reopen it
               </button>
@@ -539,7 +559,7 @@ function CellPanel({
                 <>
                   <span className="font-semibold text-emerald-700">✓ Reviewed</span>
                   <span className="text-xs text-slate-400">by {nameOf(cell.prereviewBy)}</span>
-                  {(isAdmin || cell.prereviewBy === meId) && (
+                  {(override || cell.prereviewBy === meId) && (
                     <button disabled={pending} onClick={() => run({ kind: "clearPrereview" })} className="text-xs text-slate-400 hover:text-red-600">
                       Clear
                     </button>
@@ -560,7 +580,7 @@ function CellPanel({
                 <>
                   <span className="font-semibold text-emerald-700">✓ Approved</span>
                   <span className="text-xs text-slate-400">by {nameOf(cell.approvedBy)}</span>
-                  {(isAdmin || cell.approvedBy === meId) && (
+                  {(override || cell.approvedBy === meId) && (
                     <button disabled={pending} onClick={() => run({ kind: "clearApproval" })} className="text-xs text-slate-400 hover:text-red-600">
                       Clear
                     </button>
@@ -568,7 +588,7 @@ function CellPanel({
                 </>
               ) : cell.autoCleared ? (
                 <span className="text-xs text-slate-400">Auto-cleared</span>
-              ) : !ready && !isAdmin ? (
+              ) : !ready && !override ? (
                 <span className="text-xs italic text-slate-400">Finish the steps above first</span>
               ) : canApprove ? (
                 <button disabled={pending} onClick={() => run({ kind: "approve" })} className="rounded-md bg-emerald-600 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50">
@@ -582,7 +602,7 @@ function CellPanel({
         </div>
 
         {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
-        {needsProof && !cell.proof && !isAdmin && <p className="mt-1 text-xs text-slate-400">Proof of filing is required before this can be marked Filed.</p>}
+        {needsProof && !cell.proof && !override && <p className="mt-1 text-xs text-slate-400">Proof of filing is required before this can be marked Filed.</p>}
       </div>
     </div>
   );
