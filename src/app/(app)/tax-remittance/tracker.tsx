@@ -657,7 +657,7 @@ function CellPanel({
           <input
             type="checkbox"
             checked={cell.clientHold}
-            disabled={pending || (!canWork && !isOwner)}
+            disabled={pending}
             onChange={(e) => run({ kind: "hold", on: e.target.checked })}
             className="mt-0.5 h-4 w-4 accent-violet-600"
           />

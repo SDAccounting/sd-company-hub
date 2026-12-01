@@ -144,7 +144,7 @@ export async function updateRemitCell(
     }
 
     case "hold":
-      if (!canWork && !isOwner) return { error: "Only the owner can mark this." };
+      // Anyone on the team can mark or unmark this, at any stage.
       patch.client_hold = action.on;
       auditAction = action.on ? "Client did not pay or approve" : "Client hold removed";
       break;
