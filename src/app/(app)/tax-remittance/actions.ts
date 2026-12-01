@@ -1,0 +1,185 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase/server";
+import { getStaffAccess } from "@/lib/access";
+import { MONTHS, REMIT_BY_KEY } from "@/lib/remit";
+import { rowToCell, CELL_COLUMNS, type CellRow } from "@/lib/remit-db";
+import { isApprovedCell, stageLabels, workDone, type TypeSetup } from "@/lib/remit-logic";
+
+export type CellAction =
+  | { kind: "prereview" }
+  | { kind: "clearPrereview" }
+  | { kind: "stage"; stage: "filed" | "paid" | "notified"; date: string }
+  | { kind: "clearStage"; stage: "filed" | "paid" | "notified" }
+  | { kind: "nil"; on: boolean; conf: string }
+  | { kind: "amount"; amount: number | null }
+  | { kind: "proof"; path: string }
+  | { kind: "approve" }
+  | { kind: "clearApproval" };
+
+const STAGE_COLS = {
+  filed: ["filed_date", "filed_staff_id"],
+  paid: ["paid_date", "paid_staff_id"],
+  notified: ["notified_date", "notified_staff_id"],
+} as const;
+
+export async function updateRemitCell(
+  clientId: string,
+  month: string,
+  field: string,
+  action: CellAction,
+): Promise<{ error?: string }> {
+  const access = await getStaffAccess();
+  if (!access.staff) return { error: "Not signed in." };
+  const me = access.staff;
+  const override = me.role === "admin"; // admins can act on anything (the old "Master Override")
+
+  const type = REMIT_BY_KEY.get(field);
+  if (!type || !(MONTHS as readonly string[]).includes(month)) return { error: "Unknown remittance." };
+  const year = new Date().getFullYear();
+
+  const supabase = await createClient();
+  const [{ data: client }, { data: tax }, { data: existing }] = await Promise.all([
+    supabase.from("clients").select("display_name, remit_owner_staff_id").eq("id", clientId).maybeSingle<{ display_name: string; remit_owner_staff_id: string | null }>(),
+    supabase.from("client_tax_accounts").select("we_pay, we_file, filing_months").eq("client_id", clientId).eq("tax_type", type.tax).limit(1).maybeSingle<{ we_pay: boolean; we_file: boolean; filing_months: string[] | null }>(),
+    supabase.from("remit_cells").select(CELL_COLUMNS).eq("client_id", clientId).eq("year", year).eq("month", month).eq("field_type", field).maybeSingle<CellRow>(),
+  ]);
+  if (!client) return { error: "Client not found." };
+
+  const setup: TypeSetup = { months: tax?.filing_months ?? [], wePay: tax?.we_pay ?? false, weFile: tax?.we_file ?? true };
+  const cell = rowToCell(existing);
+  const ownerId = client.remit_owner_staff_id;
+  const isOwner = ownerId === me.id;
+  const reviewedItMyself = cell.prereviewBy === me.id;
+  const canWork = override || (isOwner && !reviewedItMyself);
+
+  const patch: Record<string, unknown> = {};
+  let auditAction = "";
+  let detail = "";
+  const today = new Date().toISOString().slice(0, 10);
+
+  switch (action.kind) {
+    case "prereview":
+      if (cell.prereviewBy) return { error: "Already reviewed." };
+      patch.prereview_staff_id = me.id;
+      auditAction = "Reviewed";
+      break;
+
+    case "clearPrereview":
+      if (!override && cell.prereviewBy !== me.id) return { error: "Only the person who reviewed it can clear that." };
+      patch.prereview_staff_id = null;
+      auditAction = "Review cleared";
+      break;
+
+    case "stage": {
+      if (!canWork) {
+        return { error: reviewedItMyself ? "You reviewed this, so another team member must do the work." : `Only ${client.display_name}'s owner can mark this.` };
+      }
+      if (!override && !cell.prereviewBy) return { error: "Complete the review first." };
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(action.date)) return { error: "Pick a date." };
+      const regularFiled = action.stage === "filed" && field !== "ye" && !cell.nil && setup.weFile;
+      if (regularFiled && !cell.proof && !override) return { error: "Upload proof of filing before marking this Filed." };
+      const [dateCol, staffCol] = STAGE_COLS[action.stage];
+      patch[dateCol] = action.date;
+      patch[staffCol] = me.id;
+      auditAction = stageLabels(field)[action.stage];
+      detail = action.date;
+      break;
+    }
+
+    case "clearStage": {
+      if (!canWork) return { error: "You can't change this one." };
+      const [dateCol, staffCol] = STAGE_COLS[action.stage];
+      patch[dateCol] = null;
+      patch[staffCol] = null;
+      patch.reviewed_staff_id = null; // work is no longer complete, so approval no longer stands
+      patch.reviewed_date = null;
+      auditAction = "Stage cleared";
+      detail = stageLabels(field)[action.stage];
+      break;
+    }
+
+    case "nil":
+      if (field !== "etd") return { error: "Only ETD can be a NIL return." };
+      if (!canWork) return { error: "You can't change this one." };
+      patch.nil_confirmed = action.on;
+      patch.nil_conf_num = action.on ? action.conf.trim() || null : null;
+      patch.nil_date = action.on ? today : null;
+      patch.nil_staff_id = action.on ? me.id : null;
+      auditAction = action.on ? "NIL on" : "NIL off";
+      detail = action.on ? action.conf.trim() : "";
+      break;
+
+    case "amount":
+      if (!canWork) return { error: "You can't change this one." };
+      if (action.amount !== null && (!Number.isFinite(action.amount) || action.amount < 0)) return { error: "Enter a valid amount." };
+      patch.amount = action.amount;
+      auditAction = "Amount set";
+      detail = action.amount === null ? "" : action.amount.toFixed(2);
+      break;
+
+    case "proof":
+      if (!canWork) return { error: "You can't change this one." };
+      patch.filed_proof = action.path;
+      auditAction = "Proof uploaded";
+      detail = action.path.split("/").pop() ?? "";
+      break;
+
+    case "approve": {
+      if (!override) {
+        if (!cell.prereviewBy) return { error: "Complete the review first." };
+        if (!workDone(type, setup, cell)) return { error: "Finish all the steps above before final approval." };
+        const filer = cell.filed?.by ?? cell.notified?.by ?? ownerId;
+        if (filer === me.id) return { error: "Someone other than the person who did the work has to give final approval." };
+      }
+      patch.reviewed_staff_id = me.id;
+      patch.reviewed_date = today;
+      auditAction = "Approved";
+      break;
+    }
+
+    case "clearApproval": {
+      const approver = cell.approvedBy;
+      if (!override && approver !== me.id) return { error: "Only the approver can clear that." };
+      if (!isApprovedCell(cell)) return { error: "Not approved." };
+      patch.reviewed_staff_id = null;
+      patch.reviewed_date = null;
+      patch.auto_cleared = false;
+      auditAction = "Approval cleared";
+      break;
+    }
+  }
+
+  const { error } = await supabase
+    .from("remit_cells")
+    .upsert(
+      { client_id: clientId, year, month, field_type: field, ...patch, updated_at: new Date().toISOString() },
+      { onConflict: "client_id,year,month,field_type" },
+    );
+  if (error) return { error: error.message };
+
+  await supabase.from("remit_audit_log").insert({
+    staff_id: me.id,
+    staff_name: me.full_name,
+    action: auditAction,
+    client_id: clientId,
+    client_name: client.display_name,
+    month,
+    field_type: field,
+    detail,
+  });
+
+  revalidatePath("/tax-remittance");
+  return {};
+}
+
+/** A short-lived link to a stored proof document (the bucket is private). */
+export async function proofUrl(path: string): Promise<{ url?: string; error?: string }> {
+  const access = await getStaffAccess();
+  if (!access.staff) return { error: "Not signed in." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.storage.from("filing-proofs").createSignedUrl(path, 300);
+  if (error || !data) return { error: error?.message ?? "Couldn't open that file." };
+  return { url: data.signedUrl };
+}

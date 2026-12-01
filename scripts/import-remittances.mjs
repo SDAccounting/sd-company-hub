@@ -211,6 +211,7 @@ for (const r of srcCells) {
     notified_staff_id: staffByName(r.notified_user),
     reviewed_date: r.reviewed_date,
     reviewed_staff_id: staffByName(r.reviewed_user),
+    auto_cleared: [r.filed_user, r.paid_user, r.notified_user, r.reviewed_user].includes("Auto-Cleared"),
     nil_confirmed: !!r.nil_confirmed,
     nil_date: r.nil_date,
     nil_conf_num: r.nil_conf_num,
