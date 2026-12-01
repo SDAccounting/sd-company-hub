@@ -44,6 +44,7 @@ const NAME_OVERRIDES = {
   "Ippolito Insurance & Financial Services": "Vince Ippolito Insurance & Financial",
   "Pam Rogers": "Rogers Industrial",
   "Nutri-Lawn": "NutriLawn",
+  "Still Dynamics - Oakville": "Still Dynamics Classical Osteopathy", // same client, known to the Hub by its osteopathy name
   // "Christmas Decor/NiteTime Decor" is the Hub's merged Christmas + Nite Time client, matched by exact name.
   "Abbey Irrigation": "Abbey Irigation",
   "Catherine A. Haber": "Catherine Haber",
@@ -54,7 +55,6 @@ const NAME_OVERRIDES = {
 const CREATE_AS_NEW = new Set([
   "Framing & Art Centre", "Love Energy Consultant",
   "Parklane Investments Inc.", "SC Cabinetry", "Trillium Municipal Supplies", "Harb's Family Design Gallery",
-  "Still Dynamics - Oakville",
 ]);
 // Left behind on purpose.
 const SKIP = new Set(["Flood Rescue", "From Above Inc.", "Oakin Insurance", "Nutri-Lawn & Christmas Decor & NiteTime Decor"]);
