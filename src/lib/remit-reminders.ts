@@ -19,7 +19,7 @@ const LBL: Record<string, string> = {
 interface Cell {
   client_id: string; year: number; month: string; field_type: string;
   filed_date: string | null; paid_date: string | null; notified_date: string | null;
-  reviewed_staff_id: string | null; auto_cleared: boolean; nil_confirmed: boolean;
+  reviewed_staff_id: string | null; auto_cleared: boolean; client_hold: boolean; nil_confirmed: boolean;
 }
 interface Entry { name: string; month: string | null }
 type Bucket = Map<string, { label: string; entries: Entry[] }>;
@@ -137,7 +137,7 @@ export async function buildReminders(force: boolean): Promise<{ date: string; sc
     db.from("clients").select("id, display_name, remit_owner_staff_id, month_end_freq, month_end_anchor, month_end_annual_month").eq("status", "active").returns<{ id: string; display_name: string; remit_owner_staff_id: string | null; month_end_freq: "none" | "monthly" | "quarterly" | "annual"; month_end_anchor: number; month_end_annual_month: string | null }[]>(),
     db.from("client_tax_accounts").select("client_id, tax_type, filing_months, we_file").returns<{ client_id: string; tax_type: string; filing_months: string[] | null; we_file: boolean }[]>(),
     db.from("remit_cells")
-      .select("client_id, year, month, field_type, filed_date, paid_date, notified_date, reviewed_staff_id, auto_cleared, nil_confirmed")
+      .select("client_id, year, month, field_type, filed_date, paid_date, notified_date, reviewed_staff_id, auto_cleared, client_hold, nil_confirmed")
       .in("year", [year - 1, year])
       .returns<Cell[]>(),
     db.from("staff").select("id, full_name, email, active").eq("active", true).returns<{ id: string; full_name: string; email: string; active: boolean }[]>(),
@@ -192,7 +192,9 @@ export async function buildReminders(force: boolean): Promise<{ date: string; sc
       for (const [key, setup] of mine) {
         const scheduled = JANUARY.includes(key) ? month === "Jan" : RF.includes(key) && setup.months.includes(month);
         if (!scheduled) continue;
-        if (!isOutstanding(cellFor(client.id, month, idx, key), setup.weFile)) continue;
+        const cell = cellFor(client.id, month, idx, key);
+        if (cell?.client_hold) continue; // the client hasn't paid or approved: don't nag
+        if (!isOutstanding(cell, setup.weFile)) continue;
         const p = bucketsFor(ownerId);
         add(overdue ? p.overdue : p.dueSoon, key, { name: client.display_name, month });
       }
@@ -206,7 +208,7 @@ export async function buildReminders(force: boolean): Promise<{ date: string; sc
       const diff = (mi - yeIdx + 12) % 12;
       if (yeIdx >= 0 && diff >= 1 && diff <= 6) {
         const cell = cellMap.get(`${client.id}|${year}|${yem}|ye`);
-        if (!isApproved(cell) && !cell?.paid_date) {
+        if (!isApproved(cell) && !cell?.paid_date && !cell?.client_hold) {
           const sent = cell?.filed_date ? new Date(`${cell.filed_date}T12:00:00`) : null;
           const dow = today.getDay();
           let status: "not_sent" | "sent_not_filed" | null = null;

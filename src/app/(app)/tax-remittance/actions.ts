@@ -17,7 +17,8 @@ export type CellAction =
   | { kind: "proof"; path: string }
   | { kind: "approve" }
   | { kind: "clearApproval" }
-  | { kind: "forceComplete" };
+  | { kind: "forceComplete" }
+  | { kind: "hold"; on: boolean };
 
 const STAGE_COLS = {
   filed: ["filed_date", "filed_staff_id"],
@@ -142,6 +143,12 @@ export async function updateRemitCell(
       break;
     }
 
+    case "hold":
+      if (!canWork && !isOwner) return { error: "Only the owner can mark this." };
+      patch.client_hold = action.on;
+      auditAction = action.on ? "Client did not pay or approve" : "Client hold removed";
+      break;
+
     case "forceComplete": {
       if (!override) return { error: "Switch Override on first." };
       const s = stagesFor(type, setup, cell);
@@ -190,6 +197,14 @@ export async function updateRemitCell(
   return {};
 }
 
+function checkCloseDate(date: string, closeMonth: string, closeYear: number): string | null {
+  const end = new Date(Date.UTC(closeYear, MONTHS.indexOf(closeMonth as (typeof MONTHS)[number]) + 1, 0)).toISOString().slice(0, 10);
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(new Date());
+  if (date <= end) return `${closeMonth} ends on ${end}, so the close date has to be after that.`;
+  if (date > parts) return "The close date can't be in the future.";
+  return null;
+}
+
 /**
  * The month-end close checkbox. Anyone can close a month once; after that only an
  * admin can change the date or reopen it (as in the old dashboard).
@@ -228,6 +243,8 @@ export async function updateMonthEnd(
   if (action.kind === "complete") {
     if (closed) return { error: "That month is already closed." };
     if (!/^\d{4}-\d{2}-\d{2}$/.test(action.date)) return { error: "Pick the close date." };
+    const bad = checkCloseDate(action.date, closeMonth, closeYear);
+    if (bad) return { error: bad };
     patch = { filed_date: action.date, filed_staff_id: me.id };
     label = "Month-end complete";
     detail = action.date;
@@ -235,6 +252,8 @@ export async function updateMonthEnd(
     if (me.role !== "admin") return { error: "Only an admin can change a closed month." };
     if (action.kind === "change") {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(action.date)) return { error: "Pick the close date." };
+      const bad = checkCloseDate(action.date, closeMonth, closeYear);
+      if (bad) return { error: bad };
       patch = { filed_date: action.date, filed_staff_id: me.id };
       label = "Month-end close date changed";
       detail = action.date;

@@ -207,6 +207,11 @@ const cellRows = [];
 for (const r of srcCells) {
   const clientId = idByDashName.get(r.client_name);
   if (!clientId) continue; // skipped clients
+  // A month-end can't be closed before the month has ended; those rows were early ticks, not real closes.
+  if (r.field_type === "monthend" && r.filed_date) {
+    const monthEnd = new Date(Date.UTC(YEAR, MONTHS.indexOf(r.month) + 1, 0)).toISOString().slice(0, 10);
+    if (r.filed_date <= monthEnd) continue;
+  }
   cellRows.push({
     client_id: clientId,
     year: YEAR,

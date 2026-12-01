@@ -18,6 +18,8 @@ export interface CellData {
   approvedDate: string | null;
   /** Closed out by the old dashboard's bulk backlog clear; counts as complete. */
   autoCleared: boolean;
+  /** The client hasn't paid or approved yet: stays open, but stops the daily reminders. */
+  clientHold: boolean;
   nil: boolean;
   nilConf: string;
   amount: number | null;
@@ -33,6 +35,7 @@ export const EMPTY_CELL: CellData = {
   approvedBy: null,
   approvedDate: null,
   autoCleared: false,
+  clientHold: false,
   nil: false,
   nilConf: "",
   amount: null,

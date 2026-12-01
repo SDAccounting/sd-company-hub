@@ -4,7 +4,9 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { updateRemitCell, updateMonthEnd, proofUrl, sendTestReminder, type CellAction } from "./actions";
-import { REMIT_BY_KEY, MONTH_FULL } from "@/lib/remit";
+import { REMIT_BY_KEY, MONTH_FULL, MONTHS } from "@/lib/remit";
+
+const MONTHS_IDX: Record<string, number> = Object.fromEntries(MONTHS.map((m, i) => [m, i]));
 import {
   TYPE_BY_KEY,
   dueLabel,
@@ -82,6 +84,9 @@ export function Tracker(props: {
   const [meError, setMeError] = useState<string | null>(null);
   const [mePending, startMe] = useTransition();
   const router = useRouter();
+  const meMin = new Date(Date.UTC(closeYear, MONTHS_IDX[closeMonth] + 1, 1)).toISOString().slice(0, 10);
+  const meMax = new Date().toISOString().slice(0, 10);
+  const monthEnded = meMax >= meMin;
 
   const nameOf = (id: string | null) => staff.find((s) => s.id === id)?.name ?? null;
 
@@ -251,6 +256,8 @@ export function Tracker(props: {
                           <span className="inline-flex items-center gap-1">
                             <input
                               type="date"
+                              min={meMin}
+                              max={meMax}
                               defaultValue={r.monthEnd.date}
                               disabled={mePending}
                               onBlur={(e) => e.target.value && e.target.value !== r.monthEnd.date && runMonthEnd(r.clientId, { kind: "change", date: e.target.value })}
@@ -268,7 +275,7 @@ export function Tracker(props: {
                         )
                       ) : mePick === r.clientId ? (
                         <span className="inline-flex items-center gap-1">
-                          <input type="date" value={meDate} onChange={(e) => setMeDate(e.target.value)} className="rounded-md border border-slate-300 px-1.5 py-1 text-xs" />
+                          <input type="date" value={meDate} min={meMin} max={meMax} onChange={(e) => setMeDate(e.target.value)} className="rounded-md border border-slate-300 px-1.5 py-1 text-xs" />
                           <button disabled={mePending} onClick={() => runMonthEnd(r.clientId, { kind: "complete", date: meDate })} className="rounded bg-emerald-600 px-2 py-1 text-xs font-medium text-white disabled:opacity-50">
                             Confirm
                           </button>
@@ -278,12 +285,13 @@ export function Tracker(props: {
                         </span>
                       ) : (
                         <button
+                          disabled={!monthEnded}
                           onClick={() => {
                             setMePick(r.clientId);
-                            setMeDate(new Date().toISOString().slice(0, 10));
+                            setMeDate(meMax);
                           }}
-                          title={`Click to set the ${MONTH_FULL[closeMonth]} close date`}
-                          className="h-5 w-5 rounded border-2 border-slate-300 hover:border-emerald-500"
+                          title={monthEnded ? `Click to set the ${MONTH_FULL[closeMonth]} close date` : `${MONTH_FULL[closeMonth]} hasn't ended yet, so it can't be closed`}
+                          className="h-5 w-5 rounded border-2 border-slate-300 hover:border-emerald-500 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:hover:border-slate-200"
                         />
                       )}
                     </td>
@@ -306,6 +314,7 @@ export function Tracker(props: {
                           >
                             {STATUS_LABEL[status]}
                             {t.cell.nil && <span className="ml-1 rounded bg-slate-200 px-1 text-[10px] text-slate-600">NIL</span>}
+                            {t.cell.clientHold && <span className="ml-1 rounded bg-violet-200 px-1 text-[10px] text-violet-800" title="Client did not pay or approve">HOLD</span>}
                             <Pills type={k} setup={t.setup} cell={t.cell} />
                           </button>
                         </td>
@@ -356,6 +365,7 @@ export function Tracker(props: {
                       <td className="px-3 py-2">
                         <span className={`inline-block rounded-lg border px-2 py-1 text-xs ${STATUS_STYLE[status]}`}>
                           {STATUS_LABEL[status]}
+                          {o.cell.clientHold && <span className="ml-1 rounded bg-violet-200 px-1 text-[10px] text-violet-800">HOLD</span>}
                           <Pills type={o.field} setup={o.setup} cell={o.cell} />
                         </span>
                       </td>
@@ -642,6 +652,20 @@ function CellPanel({
             )}
           </div>
         )}
+
+        <label className={`mt-3 flex items-start gap-2 rounded-lg px-3 py-2 text-sm ${cell.clientHold ? "bg-violet-50 text-violet-900" : "bg-slate-50 text-slate-700"}`}>
+          <input
+            type="checkbox"
+            checked={cell.clientHold}
+            disabled={pending || (!canWork && !isOwner)}
+            onChange={(e) => run({ kind: "hold", on: e.target.checked })}
+            className="mt-0.5 h-4 w-4 accent-violet-600"
+          />
+          <span>
+            Client did not pay or approve
+            <span className="block text-xs text-slate-400">Keeps this open, but stops it appearing in the daily reminder emails. Untick it when the client comes through.</span>
+          </span>
+        </label>
 
         <div className="mt-3">
           <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 py-3">
