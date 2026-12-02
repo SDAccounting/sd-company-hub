@@ -42,3 +42,6 @@ next-env.d.ts
 
 # Local cutover state written by scripts/import-cleanup-ops.mjs --final
 scripts/.cleanup-cutover.json
+
+# Temporary export of the old Docket artifacts (client names and emails): never commit
+.docket-export/
