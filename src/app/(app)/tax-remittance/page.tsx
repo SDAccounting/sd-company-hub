@@ -175,6 +175,9 @@ export default async function TaxRemittancePage({ searchParams }: { searchParams
             Log
           </Link>
         )}
+        <Link href="/tax-remittance/partners" className={tabClass(false)}>
+          Partners
+        </Link>
         <Link href="/tax-remittance/settings" className={tabClass(false)}>
           ⚙ Settings
         </Link>

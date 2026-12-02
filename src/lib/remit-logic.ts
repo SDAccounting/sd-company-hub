@@ -20,6 +20,9 @@ export interface CellData {
   autoCleared: boolean;
   /** The client hasn't paid or approved yet: stays open, but stops the daily reminders. */
   clientHold: boolean;
+  /** Workflow emails already sent (reset when the step they announced is undone). */
+  reviewEmailSent: boolean;
+  approvalEmailSent: boolean;
   nil: boolean;
   nilConf: string;
   amount: number | null;
@@ -36,6 +39,8 @@ export const EMPTY_CELL: CellData = {
   approvedDate: null,
   autoCleared: false,
   clientHold: false,
+  reviewEmailSent: false,
+  approvalEmailSent: false,
   nil: false,
   nilConf: "",
   amount: null,

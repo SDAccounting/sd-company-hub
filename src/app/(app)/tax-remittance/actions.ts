@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getStaffAccess } from "@/lib/access";
 import { MONTHS, REMIT_BY_KEY } from "@/lib/remit";
 import { rowToCell, CELL_COLUMNS, type CellRow } from "@/lib/remit-db";
+import { sendWorkflowEmail } from "@/lib/remit-notify";
 import { isApprovedCell, stageLabels, stagesFor, workDone, type TypeSetup } from "@/lib/remit-logic";
 
 export type CellAction =
@@ -73,6 +74,7 @@ export async function updateRemitCell(
     case "clearPrereview":
       if (!override && cell.prereviewBy !== me.id) return { error: "Only the person who reviewed it can clear that." };
       patch.prereview_staff_id = null;
+      patch.review_email_sent = false;
       auditAction = "Review cleared";
       break;
 
@@ -99,6 +101,7 @@ export async function updateRemitCell(
       patch[staffCol] = null;
       patch.reviewed_staff_id = null; // work is no longer complete, so approval no longer stands
       patch.reviewed_date = null;
+      patch.approval_email_sent = false;
       auditAction = "Stage cleared";
       detail = stageLabels(field)[action.stage];
       break;
@@ -181,6 +184,22 @@ export async function updateRemitCell(
       { onConflict: "client_id,year,month,field_type" },
     );
   if (error) return { error: error.message };
+
+  // Workflow emails (the old dashboard's "review done" and "ready for approval").
+  if (action.kind === "prereview" || action.kind === "stage" || action.kind === "nil") {
+    const after = rowToCell({ ...(existing ?? {}), ...patch } as CellRow);
+    const flags: Record<string, boolean> = {};
+    const base = { clientName: client.display_name, field, month, ownerId, actorId: me.id, wePay: setup.wePay, weFile: setup.weFile };
+    if (action.kind === "prereview" && !cell.reviewEmailSent) {
+      if (await sendWorkflowEmail({ ...base, event: "review_done" })) flags.review_email_sent = true;
+    }
+    if (!cell.approvalEmailSent && !after.approvedBy && workDone(type, setup, after)) {
+      if (await sendWorkflowEmail({ ...base, event: "ready_for_approval" })) flags.approval_email_sent = true;
+    }
+    if (Object.keys(flags).length > 0) {
+      await supabase.from("remit_cells").update(flags).eq("client_id", clientId).eq("year", year).eq("month", month).eq("field_type", field);
+    }
+  }
 
   await supabase.from("remit_audit_log").insert({
     staff_id: me.id,
