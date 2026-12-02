@@ -5,6 +5,7 @@ import type { Client } from "@/lib/types";
 import { updateClient } from "./actions";
 import { getStaffAccess } from "@/lib/access";
 import { PAYROLL_FREQUENCIES } from "@/lib/remit";
+import { DeleteClient, type DeleteSummary } from "./delete-client";
 
 export const dynamic = "force-dynamic";
 
@@ -64,6 +65,25 @@ export default async function EditClientPage({
     .eq("active", true)
     .order("full_name")
     .returns<{ id: string; full_name: string }[]>();
+  // What a delete would take with it (only worked out for admins, who are the only ones who see the button).
+  const count = async (table: string, column = "client_id") =>
+    access.staff?.role === "admin"
+      ? ((await supabase.from(table).select("*", { count: "exact", head: true }).eq(column, client.id)).count ?? 0)
+      : 0;
+  const { data: hourRows } =
+    access.staff?.role === "admin"
+      ? await supabase.from("time_entries").select("hours").eq("client_id", client.id).returns<{ hours: number }[]>()
+      : { data: [] as { hours: number }[] };
+  const deleteSummary: DeleteSummary = {
+    hours: (hourRows ?? []).reduce((t, r) => t + Number(r.hours), 0),
+    hourEntries: hourRows?.length ?? 0,
+    tasks: await count("tasks"),
+    closes: await count("client_closes"),
+    remitCells: await count("remit_cells"),
+    taxAccounts: await count("client_tax_accounts"),
+    accounts: await count("client_financial_accounts"),
+    engagements: await count("cleanup_engagements"),
+  };
   const selectCls = "mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none";
 
   return (
@@ -259,6 +279,8 @@ export default async function EditClientPage({
           </Link>
         </div>
       </form>
+
+      {access.staff?.role === "admin" && <DeleteClient clientId={client.id} name={client.display_name} summary={deleteSummary} />}
     </div>
   );
 }
