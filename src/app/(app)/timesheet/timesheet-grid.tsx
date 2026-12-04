@@ -62,7 +62,7 @@ function buildRows(
         clientId: e.client_id,
         categoryId: e.category_id,
         engagementId: e.engagement_id,
-        clientName: e.client_id ? clientNames.get(e.client_id) ?? "Unknown client" : "Internal / Admin",
+        clientName: e.client_id ? clientNames.get(e.client_id) ?? "Unknown client" : e.category_id && categoryNames.get(e.category_id) === "Time off" ? "Vacation / time off" : "Internal / Admin",
         categoryName: e.category_id ? categoryNames.get(e.category_id) ?? "—" : "—",
         engagementLabel: e.engagement_id ? engagementLabels[e.engagement_id] ?? "Cleanup engagement" : null,
         hours: days.map(() => null),
@@ -158,17 +158,20 @@ export function TimesheetGrid({
 
   function addRow() {
     if (!quickClientId) return setError("Pick a client first.");
+    const isTimeOff = quickClientId === "timeoff";
+    const timeOffCat = categories.find((c) => c.name === "Time off");
+    if (isTimeOff && !timeOffCat) return setError("Time off isn't set up yet — ask an admin.");
     const dayIndex = days.findIndex((d) => d.date === quickDate);
     if (dayIndex < 0) return setError("Pick a date inside the week you're viewing.");
     if (holidayDays[dayIndex]) return setError(`${quickDate} is a statutory holiday (${holidayDays[dayIndex]}).`);
     if (lockedDays[dayIndex]) return setError("That day is in a closed or signed-off pay period.");
     const hoursNum = Number(quickHours);
     if (!Number.isFinite(hoursNum) || hoursNum <= 0) return setError("Enter the hours worked.");
-    const note = quickNote.trim();
-    if (note.length < MIN_NOTE) return setError(`Tell us what you worked on (at least ${MIN_NOTE} characters).`);
+    const note = isTimeOff ? quickNote.trim() || "Vacation / time off" : quickNote.trim();
+    if (!isTimeOff && note.length < MIN_NOTE) return setError(`Tell us what you worked on (at least ${MIN_NOTE} characters).`);
 
-    const clientId = quickClientId === "internal" ? null : quickClientId;
-    const categoryId = quickCategoryId || null;
+    const clientId = quickClientId === "internal" || isTimeOff ? null : quickClientId;
+    const categoryId = isTimeOff ? timeOffCat!.id : quickCategoryId || null;
     const key = rowKey(clientId, categoryId, null);
     const existing = rows.find((r) => r.key === key);
     // Adding to a cell that already has time adds to it, and keeps the earlier note.
@@ -192,7 +195,7 @@ export function TimesheetGrid({
           clientId,
           categoryId,
           engagementId: null,
-          clientName: clientId ? clientNames.get(clientId) ?? "Unknown client" : "Internal / Admin",
+          clientName: clientId ? clientNames.get(clientId) ?? "Unknown client" : isTimeOff ? "Vacation / time off" : "Internal / Admin",
           categoryName: categoryId ? categoryNames.get(categoryId) ?? "—" : "—",
           engagementLabel: null,
           hours: days.map(() => null),
@@ -375,6 +378,7 @@ export function TimesheetGrid({
           >
             <option value="">Pick a client…</option>
             <option value="internal">Internal / Admin</option>
+            <option value="timeoff">Vacation / time off</option>
             {clients.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -383,12 +387,13 @@ export function TimesheetGrid({
           </select>
 
           <select
-            value={quickCategoryId}
+            value={quickClientId === "timeoff" ? "" : quickCategoryId}
+            disabled={quickClientId === "timeoff"}
             onChange={(e) => setQuickCategoryId(e.target.value)}
             className="rounded-md border border-slate-300 px-3 py-2 text-sm sm:w-52"
           >
             <option value="">Category…</option>
-            {categories.filter((c) => c.active !== false).map((c) => (
+            {categories.filter((c) => c.active !== false && c.name !== "Time off").map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
               </option>
@@ -418,10 +423,10 @@ export function TimesheetGrid({
           <textarea
             value={quickNote}
             onChange={(e) => setQuickNote(e.target.value)}
-            placeholder="What did you work on?"
+            placeholder={quickClientId === "timeoff" ? "Note (optional)" : "What did you work on?"}
             rows={1}
-            required
-            minLength={MIN_NOTE}
+            required={quickClientId !== "timeoff"}
+            minLength={quickClientId === "timeoff" ? undefined : MIN_NOTE}
             className="flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
           />
           <button
