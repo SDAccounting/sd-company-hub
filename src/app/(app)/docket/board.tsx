@@ -345,9 +345,7 @@ export function DocketBoard({
                       ))}
                       <button
                         title="Delete"
-                        onClick={() => {
-                          if (confirm("Delete this task?")) run({ kind: "remove", id: t.id }, () => deleteDocketTask(t.id));
-                        }}
+                        onClick={() => run({ kind: "remove", id: t.id }, () => deleteDocketTask(t.id))}
                         className="h-6 w-6 rounded hover:bg-slate-100 hover:text-red-600"
                       >
                         ✕
