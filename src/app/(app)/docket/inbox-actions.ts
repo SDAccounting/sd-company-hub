@@ -25,7 +25,7 @@ export async function scanNow(): Promise<{ message: string }> {
   return { message: r.added > 0 ? `Checked ${r.checked} emails: ${r.added} look like they need you.` : `Checked ${r.checked} emails: nothing waiting on you.` };
 }
 
-export async function acceptSuggestion(id: string, bucket: Bucket, text: string): Promise<{ error?: string }> {
+export async function acceptSuggestion(id: string, bucket: Bucket, text: string, assigneeId?: string): Promise<{ error?: string }> {
   const staff = await me();
   if (!staff) return { error: "Not signed in." };
   if (!BUCKETS.includes(bucket)) return { error: "Pick when it's due." };
@@ -41,15 +41,18 @@ export async function acceptSuggestion(id: string, bucket: Bucket, text: string)
     .maybeSingle<{ from_email: string | null; web_link: string | null }>();
   if (!s) return { error: "That suggestion is gone." };
 
+  const target = assigneeId || staff.id;
   const { error } = await supabase.from("docket_tasks").insert({
-    assignee_staff_id: staff.id,
+    assignee_staff_id: target,
     created_by_staff_id: staff.id,
     text: trimmed,
     bucket,
     kind: "✉️",
     source: "email",
     from_email: s.from_email,
-    web_link: s.web_link,
+    // The link only opens in the mailbox it belongs to, so it's only kept on your own tasks.
+    web_link: target === staff.id ? s.web_link : null,
+    unseen: target !== staff.id,
   });
   if (error) return { error: error.message };
   await supabase.from("docket_suggestions").update({ status: "accepted" }).eq("id", id);
@@ -81,22 +84,24 @@ export async function searchInbox(query: string): Promise<{ items?: MailItem[]; 
   }
 }
 
-export async function addFromSearch(item: { text: string; bucket: Bucket; fromEmail: string; webLink: string }): Promise<{ error?: string }> {
+export async function addFromSearch(item: { text: string; bucket: Bucket; fromEmail: string; webLink: string; assigneeId?: string }): Promise<{ error?: string }> {
   const staff = await me();
   if (!staff) return { error: "Not signed in." };
   if (!BUCKETS.includes(item.bucket)) return { error: "Pick when it's due." };
   const text = item.text.trim();
   if (!text) return { error: "A task can't be empty." };
   const supabase = await createClient();
+  const target = item.assigneeId || staff.id;
   const { error } = await supabase.from("docket_tasks").insert({
-    assignee_staff_id: staff.id,
+    assignee_staff_id: target,
     created_by_staff_id: staff.id,
     text,
     bucket: item.bucket,
     kind: "✉️",
     source: "email",
     from_email: item.fromEmail || null,
-    web_link: item.webLink || null,
+    web_link: target === staff.id ? item.webLink || null : null,
+    unseen: target !== staff.id,
   });
   if (error) return { error: error.message };
   revalidatePath("/docket");

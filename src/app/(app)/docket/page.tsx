@@ -100,6 +100,8 @@ export default async function DocketPage({ searchParams }: { searchParams: Promi
           text: s.suggested_text,
           bucket: s.suggested_bucket,
         }))}
+        people={people}
+        meId={access.staff.id}
         notice={outlook ? `${NOTICES[outlook] ?? ""}${why ? ` Reason: ${why}` : ""}`.trim() || null : null}
       />
     );

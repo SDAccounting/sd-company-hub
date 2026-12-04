@@ -31,7 +31,11 @@ export function InboxPanel({
   connection,
   suggestions,
   notice,
+  people,
+  meId,
 }: {
+  people: { id: string; name: string }[];
+  meId: string;
   configured: boolean;
   connection: Connection | null;
   suggestions: Suggestion[];
@@ -102,7 +106,7 @@ export function InboxPanel({
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {suggestions.length === 0 && <p className="col-span-full py-2 text-xs text-slate-400">Nothing waiting. Your inbox is checked every weekday morning, or press Check inbox now.</p>}
           {suggestions.map((s) => (
-            <SuggestionCard key={s.id} s={s} run={run} pending={pending} />
+            <SuggestionCard key={s.id} s={s} run={run} pending={pending} people={people} meId={meId} />
           ))}
         </div>
 
@@ -144,7 +148,7 @@ export function InboxPanel({
         {results && results.length === 0 && <p className="mt-2 text-xs text-slate-400">No emails matched.</p>}
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {results?.map((m) => (
-            <SearchCard key={m.id} m={m} run={run} pending={pending} onAdded={() => setResults((r) => r?.filter((x) => x.id !== m.id) ?? null)} />
+            <SearchCard key={m.id} m={m} run={run} pending={pending} people={people} meId={meId} onAdded={() => setResults((r) => r?.filter((x) => x.id !== m.id) ?? null)} />
           ))}
         </div>
       </details>
@@ -152,9 +156,38 @@ export function InboxPanel({
   );
 }
 
-function SuggestionCard({ s, run, pending }: { s: Suggestion; run: (fn: () => Promise<{ error?: string }>) => void; pending: boolean }) {
+function AssignPick({ people, meId, value, onChange }: { people: { id: string; name: string }[]; meId: string; value: string; onChange: (id: string) => void }) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} className="rounded-md border border-slate-300 px-2 py-1 text-xs" title="Whose docket this goes on">
+      <option value={meId}>For me</option>
+      {people
+        .filter((p) => p.id !== meId)
+        .map((p) => (
+          <option key={p.id} value={p.id}>
+            For {p.name}
+          </option>
+        ))}
+    </select>
+  );
+}
+
+function SuggestionCard({
+  s,
+  run,
+  pending,
+  people,
+  meId,
+}: {
+  s: Suggestion;
+  run: (fn: () => Promise<{ error?: string }>) => void;
+  pending: boolean;
+  people: { id: string; name: string }[];
+  meId: string;
+}) {
   const [text, setText] = useState(s.text);
   const [bucket, setBucket] = useState<Bucket>(s.bucket);
+  const [assignee, setAssignee] = useState(meId);
+  const toName = people.find((p) => p.id === assignee)?.name;
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
       <div className="flex justify-between gap-2 text-xs text-slate-500">
@@ -175,8 +208,9 @@ function SuggestionCard({ s, run, pending }: { s: Suggestion; run: (fn: () => Pr
             </option>
           ))}
         </select>
-        <button disabled={pending} onClick={() => run(() => acceptSuggestion(s.id, bucket, text))} className="rounded-md bg-emerald-700 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
-          Add as task
+        <AssignPick people={people} meId={meId} value={assignee} onChange={setAssignee} />
+        <button disabled={pending} onClick={() => run(() => acceptSuggestion(s.id, bucket, text, assignee))} className="rounded-md bg-emerald-700 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
+          {assignee === meId ? "Add as task" : `Give to ${toName ?? "them"}`}
         </button>
         <button disabled={pending} onClick={() => run(() => dismissSuggestion(s.id))} className="rounded-md border border-slate-300 px-3 py-1 text-xs text-slate-500 hover:border-red-400 hover:text-red-600 disabled:opacity-50">
           Dismiss
@@ -186,9 +220,25 @@ function SuggestionCard({ s, run, pending }: { s: Suggestion; run: (fn: () => Pr
   );
 }
 
-function SearchCard({ m, run, pending, onAdded }: { m: MailItem; run: (fn: () => Promise<{ error?: string }>) => void; pending: boolean; onAdded: () => void }) {
+function SearchCard({
+  m,
+  run,
+  pending,
+  people,
+  meId,
+  onAdded,
+}: {
+  m: MailItem;
+  run: (fn: () => Promise<{ error?: string }>) => void;
+  pending: boolean;
+  people: { id: string; name: string }[];
+  meId: string;
+  onAdded: () => void;
+}) {
   const [text, setText] = useState(`Reply to ${m.fromName}: ${m.subject}`);
   const [bucket, setBucket] = useState<Bucket>("week");
+  const [assignee, setAssignee] = useState(meId);
+  const toName = people.find((p) => p.id === assignee)?.name;
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
       <div className="flex justify-between gap-2 text-xs text-slate-500">
@@ -209,15 +259,16 @@ function SearchCard({ m, run, pending, onAdded }: { m: MailItem; run: (fn: () =>
             </option>
           ))}
         </select>
+        <AssignPick people={people} meId={meId} value={assignee} onChange={setAssignee} />
         <button
           disabled={pending}
           onClick={() => {
-            run(() => addFromSearch({ text, bucket, fromEmail: m.fromEmail, webLink: m.webLink }));
+            run(() => addFromSearch({ text, bucket, fromEmail: m.fromEmail, webLink: m.webLink, assigneeId: assignee }));
             onAdded();
           }}
           className="rounded-md bg-emerald-700 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
         >
-          Add as task
+          {assignee === meId ? "Add as task" : `Give to ${toName ?? "them"}`}
         </button>
       </div>
     </div>
