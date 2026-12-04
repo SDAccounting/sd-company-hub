@@ -2,115 +2,399 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getStaffAccess } from "@/lib/access";
-import { mondayOf, formatWeekLabel } from "@/lib/timesheet";
-import type { Client, Staff, TimesheetCategory } from "@/lib/types";
+import { addDaysISO } from "@/lib/timesheet";
+import {
+  DEFAULT_SCHEDULE,
+  STATUS_STYLE,
+  bucketOf,
+  dayStatus,
+  expectedHours,
+  fetchEntries,
+  fmt,
+  mondayOfISO,
+  torontoToday,
+  type Schedule,
+} from "@/lib/timesheet-report";
 import { ClearSampleButton } from "./clear-sample-button";
 
 export const dynamic = "force-dynamic";
 
-interface EntryRow {
-  hours: number;
-  entry_date: string;
-  is_sample: boolean;
-  staff: { full_name: string } | null;
-  clients: { display_name: string } | null;
-}
+type View = "staff" | "client" | "category" | "billable" | "trend";
 
-function monthAgoISO() {
-  const d = new Date();
-  d.setUTCMonth(d.getUTCMonth() - 1);
-  return d.toISOString().slice(0, 10);
-}
+const VIEWS: { key: View; label: string }[] = [
+  { key: "staff", label: "Staff by week" },
+  { key: "client", label: "By client" },
+  { key: "category", label: "By category" },
+  { key: "billable", label: "Billable vs internal" },
+  { key: "trend", label: "8-week trend" },
+];
 
-function todayISO() {
-  return new Date().toISOString().slice(0, 10);
+const RANGES = [
+  { key: "thisweek", label: "This week" },
+  { key: "lastweek", label: "Last week" },
+  { key: "last4", label: "Last 4 weeks" },
+  { key: "thismonth", label: "This month" },
+  { key: "lastmonth", label: "Last month" },
+  { key: "custom", label: "Custom" },
+];
+
+const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+const monthStart = (iso: string) => `${iso.slice(0, 7)}-01`;
+const monthEnd = (iso: string) => {
+  const [y, m] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+};
+const shortDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: "UTC" });
+
+interface StaffRow {
+  id: string;
+  full_name: string;
+  weekly_hours: number;
+  workdays: number[];
 }
 
 export default async function TimesheetReportPage({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string; to?: string; clientId?: string; staffId?: string; categoryId?: string }>;
+  searchParams: Promise<{ range?: string; from?: string; to?: string; view?: string }>;
 }) {
   const access = await getStaffAccess();
-  if (!access.staff || (access.staff.role !== "admin" && access.staff.role !== "manager")) {
-    redirect("/");
-  }
+  if (!access.staff || access.staff.role !== "admin") redirect("/");
 
   const params = await searchParams;
-  const from = params.from || monthAgoISO();
-  const to = params.to || todayISO();
+  const view: View = VIEWS.some((v) => v.key === params.view) ? (params.view as View) : "staff";
+  const range = RANGES.some((r) => r.key === params.range) ? params.range! : "thisweek";
+  const today = torontoToday();
+  const thisMonday = mondayOfISO(today);
+
+  let from: string;
+  let to: string;
+  switch (range) {
+    case "lastweek":
+      from = addDaysISO(thisMonday, -7);
+      to = addDaysISO(thisMonday, -1);
+      break;
+    case "last4":
+      from = addDaysISO(thisMonday, -21);
+      to = addDaysISO(thisMonday, 6);
+      break;
+    case "thismonth":
+      from = monthStart(today);
+      to = monthEnd(today);
+      break;
+    case "lastmonth": {
+      const lm = addDaysISO(monthStart(today), -1);
+      from = monthStart(lm);
+      to = monthEnd(lm);
+      break;
+    }
+    case "custom":
+      from = /^\d{4}-\d{2}-\d{2}$/.test(params.from ?? "") ? params.from! : thisMonday;
+      to = /^\d{4}-\d{2}-\d{2}$/.test(params.to ?? "") ? params.to! : addDaysISO(thisMonday, 6);
+      if (to < from) [from, to] = [to, from];
+      break;
+    default:
+      from = thisMonday;
+      to = addDaysISO(thisMonday, 6);
+  }
+
+  // Weeks are shown whole, so fetch from the Monday on or before `from` to the Sunday on or after `to`.
+  const fetchFrom = view === "trend" ? addDaysISO(thisMonday, -49) : mondayOfISO(from);
+  const fetchTo = view === "trend" ? addDaysISO(thisMonday, 6) : addDaysISO(mondayOfISO(to), 6);
 
   const supabase = await createClient();
-
-  const [{ data: clients }, { data: staffList }, { data: categories }] = await Promise.all([
-    supabase.from("clients").select("id, display_name").order("display_name").returns<Pick<Client, "id" | "display_name">[]>(),
-    supabase.from("staff").select("id, full_name").eq("active", true).order("full_name").returns<Pick<Staff, "id" | "full_name">[]>(),
-    supabase.from("timesheet_categories").select("id, name").order("name").returns<Pick<TimesheetCategory, "id" | "name">[]>(),
+  const [entries, { data: staffRows }, { data: holidayRows }] = await Promise.all([
+    fetchEntries(supabase, { from: fetchFrom, to: fetchTo }),
+    supabase
+      .from("staff")
+      .select("id, full_name, weekly_hours, workdays")
+      .eq("active", true)
+      .order("full_name")
+      .returns<StaffRow[]>(),
+    supabase.from("stat_holidays").select("holiday_date").gte("holiday_date", fetchFrom).lte("holiday_date", fetchTo).returns<{ holiday_date: string }[]>(),
   ]);
 
-  let query = supabase
-    .from("time_entries")
-    .select("hours, entry_date, is_sample, staff(full_name), clients(display_name)")
-    .gt("hours", 0)
-    .gte("entry_date", from)
-    .lte("entry_date", to);
+  const holidays = new Set((holidayRows ?? []).map((h) => h.holiday_date));
+  const staff = (staffRows ?? []).filter((s) => !/\(test\)/i.test(s.full_name));
+  const scheduleOf = (id: string): Schedule => {
+    const s = staff.find((x) => x.id === id);
+    return s ? { weeklyHours: Number(s.weekly_hours), workdays: s.workdays } : DEFAULT_SCHEDULE;
+  };
 
-  if (params.clientId === "internal") {
-    query = query.is("client_id", null);
-  } else if (params.clientId) {
-    query = query.eq("client_id", params.clientId);
+  // The shown period's entries (client/category/billable views use the exact range).
+  const inRange = entries.filter((e) => e.entry_date >= from && e.entry_date <= to);
+  const sampleCount = entries.filter((e) => e.is_sample).length;
+  const total = inRange.reduce((t, e) => t + Number(e.hours), 0);
+
+  const qs = (over: Record<string, string>) => {
+    const p = new URLSearchParams({ view, range, ...(range === "custom" ? { from, to } : {}), ...over });
+    return `/timesheet/report?${p}`;
+  };
+  const detail = (o: Record<string, string>) => `/timesheet/report/detail?${new URLSearchParams({ from, to, ...o })}`;
+
+  const tab = (active: boolean) =>
+    `border-b-2 px-3 py-2 text-sm font-medium transition ${active ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-700"}`;
+  const card = "overflow-x-auto rounded-xl border border-slate-200 bg-white";
+  const th = "px-3 py-2 font-medium";
+
+  // ------------------------------ views ------------------------------
+  let body: React.ReactNode = null;
+
+  if (view === "staff") {
+    const weeks: string[] = [];
+    for (let m = mondayOfISO(from); m <= to; m = addDaysISO(m, 7)) weeks.push(m);
+    weeks.reverse(); // newest first
+
+    const grid = new Map<string, number[]>(); // `${staffId}|${monday}` -> 7 days
+    for (const e of entries) {
+      const mon = mondayOfISO(e.entry_date);
+      const key = `${e.staff_id}|${mon}`;
+      const days = grid.get(key) ?? [0, 0, 0, 0, 0, 0, 0];
+      const idx = Math.round((Date.parse(e.entry_date) - Date.parse(mon)) / 86400000);
+      days[idx] += Number(e.hours);
+      grid.set(key, days);
+    }
+
+    body = (
+      <div className={card}>
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-400">
+              <th className={th}>Staff</th>
+              {DAY_LABELS.map((d) => (
+                <th key={d} className="px-1 py-2 text-center font-medium">
+                  {d}
+                </th>
+              ))}
+              <th className={`${th} text-right`}>Hours</th>
+              <th className={`${th} text-right`}>Expected</th>
+              <th className={`${th} text-right`}>±</th>
+              <th className={th} />
+            </tr>
+          </thead>
+          <tbody>
+            {weeks.map((mon) => (
+              <WeekBlock key={mon} mon={mon} staff={staff} grid={grid} holidays={holidays} today={today} scheduleOf={scheduleOf} detailHref={(id) => detail({ staff: id, from: mon, to: addDaysISO(mon, 6) })} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
   }
-  if (params.staffId) query = query.eq("staff_id", params.staffId);
-  if (params.categoryId) query = query.eq("category_id", params.categoryId);
 
-  const { data: entries } = await query.returns<EntryRow[]>();
-
-  const byStaffWeek = new Map<string, { staffName: string; weekMonday: string; hours: number }>();
-  const byClient = new Map<string, number>();
-  let sampleCount = 0;
-
-  for (const e of entries ?? []) {
-    if (e.is_sample) sampleCount += 1;
-    const staffName = e.staff?.full_name ?? "Unknown";
-    const weekMonday = mondayOf(new Date(e.entry_date));
-    const key = `${staffName}|${weekMonday}`;
-    const existing = byStaffWeek.get(key) ?? { staffName, weekMonday, hours: 0 };
-    existing.hours += Number(e.hours);
-    byStaffWeek.set(key, existing);
-
-    const clientName = e.clients?.display_name ?? "Internal / Admin";
-    byClient.set(clientName, (byClient.get(clientName) ?? 0) + Number(e.hours));
+  if (view === "client") {
+    const map = new Map<string, { id: string; name: string; hours: number; people: Set<string> }>();
+    for (const e of inRange) {
+      const id = e.client_id ?? "internal";
+      const row = map.get(id) ?? { id, name: e.clients?.display_name ?? "Internal / Admin", hours: 0, people: new Set<string>() };
+      row.hours += Number(e.hours);
+      row.people.add(e.staff_id);
+      map.set(id, row);
+    }
+    const rows = [...map.values()].sort((a, b) => b.hours - a.hours);
+    body = (
+      <div className={card}>
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-400">
+              <th className={th}>Client</th>
+              <th className={`${th} text-right`}>Hours</th>
+              <th className={`${th} text-right`}>People</th>
+              <th className={th}>Share</th>
+              <th className={th} />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-b border-slate-100 last:border-0">
+                <td className="px-3 py-2 font-medium text-slate-900">{r.name}</td>
+                <td className="px-3 py-2 text-right font-mono">{fmt(r.hours)}</td>
+                <td className="px-3 py-2 text-right font-mono">{r.people.size}</td>
+                <td className="w-48 px-3 py-2">
+                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+                    <div className="h-full rounded-full bg-blue-500" style={{ width: `${(r.hours / (rows[0]?.hours || 1)) * 100}%` }} />
+                  </div>
+                </td>
+                <td className="px-3 py-2 text-right">
+                  <Link href={detail({ client: r.id })} className="text-xs text-slate-500 underline hover:text-slate-900">
+                    Who and when →
+                  </Link>
+                </td>
+              </tr>
+            ))}
+            {rows.length === 0 && <EmptyRow cols={5} />}
+          </tbody>
+        </table>
+      </div>
+    );
   }
 
-  const staffWeekRows = [...byStaffWeek.values()].sort(
-    (a, b) => a.staffName.localeCompare(b.staffName) || a.weekMonday.localeCompare(b.weekMonday),
-  );
-  const clientRows = [...byClient.entries()].sort((a, b) => b[1] - a[1]);
-  const grandTotal = clientRows.reduce((sum, [, h]) => sum + h, 0);
+  if (view === "category") {
+    const map = new Map<string, { id: string; name: string; hours: number }>();
+    for (const e of inRange) {
+      const id = e.category_id ?? "none";
+      const row = map.get(id) ?? { id, name: e.timesheet_categories?.name ?? "No category", hours: 0 };
+      row.hours += Number(e.hours);
+      map.set(id, row);
+    }
+    const rows = [...map.values()].sort((a, b) => b.hours - a.hours);
+    body = (
+      <div className={card}>
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-400">
+              <th className={th}>Category</th>
+              <th className={`${th} text-right`}>Hours</th>
+              <th className={`${th} text-right`}>% of total</th>
+              <th className={th} />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-b border-slate-100 last:border-0">
+                <td className="px-3 py-2 font-medium text-slate-900">{r.name}</td>
+                <td className="px-3 py-2 text-right font-mono">{fmt(r.hours)}</td>
+                <td className="px-3 py-2 text-right font-mono text-slate-500">{total ? Math.round((r.hours / total) * 100) : 0}%</td>
+                <td className="px-3 py-2 text-right">
+                  {r.id !== "none" && (
+                    <Link href={detail({ category: r.id })} className="text-xs text-slate-500 underline hover:text-slate-900">
+                      Who and when →
+                    </Link>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {rows.length === 0 && <EmptyRow cols={4} />}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
 
-  const exportQuery = new URLSearchParams({
-    from,
-    to,
-    ...(params.clientId ? { clientId: params.clientId } : {}),
-    ...(params.staffId ? { staffId: params.staffId } : {}),
-    ...(params.categoryId ? { categoryId: params.categoryId } : {}),
-  }).toString();
+  if (view === "billable") {
+    const sums = { client: 0, internal: 0, timeoff: 0 };
+    const perStaff = new Map<string, { name: string; client: number; internal: number; timeoff: number }>();
+    for (const e of inRange) {
+      const b = bucketOf(e);
+      sums[b] += Number(e.hours);
+      const row = perStaff.get(e.staff_id) ?? { name: e.staff?.full_name ?? "Unknown", client: 0, internal: 0, timeoff: 0 };
+      row[b] += Number(e.hours);
+      perStaff.set(e.staff_id, row);
+    }
+    const worked = sums.client + sums.internal;
+    const pct = (n: number) => (worked ? Math.round((n / worked) * 100) : 0);
+    body = (
+      <div className="space-y-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {[
+            ["Client work", sums.client, `${pct(sums.client)}% of worked hours`],
+            ["Internal / admin", sums.internal, `${pct(sums.internal)}% of worked hours`],
+            ["Time off", sums.timeoff, "not counted as worked"],
+          ].map(([label, hours, note]) => (
+            <div key={label as string} className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="text-xs uppercase tracking-wide text-slate-400">{label}</div>
+              <div className="mt-1 text-xl font-semibold text-slate-900">{fmt(hours as number)}</div>
+              <div className="mt-1 text-xs text-slate-400">{note}</div>
+            </div>
+          ))}
+        </div>
+        <div className={card}>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-400">
+                <th className={th}>Staff</th>
+                <th className={`${th} text-right`}>Client</th>
+                <th className={`${th} text-right`}>Internal</th>
+                <th className={`${th} text-right`}>Time off</th>
+                <th className={`${th} text-right`}>Client share</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...perStaff.entries()]
+                .sort((a, b) => a[1].name.localeCompare(b[1].name))
+                .map(([id, r]) => (
+                  <tr key={id} className="border-b border-slate-100 last:border-0">
+                    <td className="px-3 py-2 font-medium text-slate-900">
+                      <Link href={detail({ staff: id })} className="hover:underline">
+                        {r.name}
+                      </Link>
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono">{fmt(r.client)}</td>
+                    <td className="px-3 py-2 text-right font-mono">{fmt(r.internal)}</td>
+                    <td className="px-3 py-2 text-right font-mono text-slate-400">{fmt(r.timeoff)}</td>
+                    <td className="px-3 py-2 text-right font-mono">{r.client + r.internal ? Math.round((r.client / (r.client + r.internal)) * 100) : 0}%</td>
+                  </tr>
+                ))}
+              {perStaff.size === 0 && <EmptyRow cols={5} />}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
+  if (view === "trend") {
+    const weeks: string[] = [];
+    for (let i = 7; i >= 0; i--) weeks.push(addDaysISO(thisMonday, -7 * i));
+    const sums = new Map<string, number>();
+    for (const e of entries) sums.set(`${e.staff_id}|${mondayOfISO(e.entry_date)}`, (sums.get(`${e.staff_id}|${mondayOfISO(e.entry_date)}`) ?? 0) + Number(e.hours));
+    body = (
+      <div className={card}>
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-400">
+              <th className={th}>Staff</th>
+              {weeks.map((w) => (
+                <th key={w} className="px-2 py-2 text-center font-medium">
+                  {shortDate(w)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {staff.map((s) => {
+              const sch = scheduleOf(s.id);
+              return (
+                <tr key={s.id} className="border-b border-slate-100 last:border-0">
+                  <td className="px-3 py-2 font-medium text-slate-900">{s.full_name}</td>
+                  {weeks.map((w) => {
+                    const h = sums.get(`${s.id}|${w}`) ?? 0;
+                    const exp = expectedHours(w, addDaysISO(w, 6), sch, holidays, w === thisMonday ? today : undefined);
+                    const ratio = exp > 0 ? h / exp : 1;
+                    const style = exp === 0 ? "bg-slate-50 text-slate-400" : ratio >= 0.95 ? "bg-emerald-50 text-emerald-800" : ratio >= 0.75 ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-700";
+                    return (
+                      <td key={w} className="px-1.5 py-1.5 text-center">
+                        <Link href={detail({ staff: s.id, from: w, to: addDaysISO(w, 6) })} className={`block rounded-md px-1 py-1 font-mono text-xs ${style}`}>
+                          {h ? fmt(h) : "—"}
+                        </Link>
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <p className="border-t border-slate-100 px-4 py-2 text-xs text-slate-400">Green: at least 95% of expected hours. Amber: 75–95%. Red: under 75%. Weeks are Monday to Sunday; the current week is measured to today.</p>
+      </div>
+    );
+  }
+
+  const exportQuery = new URLSearchParams({ from, to }).toString();
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold text-slate-900">Timesheet report</h1>
           <p className="mt-1 text-sm text-slate-500">
-            {from} – {to} · {grandTotal.toFixed(2)} hrs total
+            {view === "trend" ? "Last 8 weeks" : `${shortDate(from)} – ${shortDate(to)}`} · {fmt(view === "trend" ? entries.reduce((t, e) => t + Number(e.hours), 0) : total)} hrs
           </p>
         </div>
         <div className="flex items-center gap-3">
           <ClearSampleButton sampleCount={sampleCount} />
-          <a
-            href={`/timesheet/report/export?${exportQuery}`}
-            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
+          <a href={`/timesheet/report/export?${exportQuery}`} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
             Export CSV
           </a>
           <Link href="/timesheet" className="text-sm text-slate-500 hover:text-slate-700">
@@ -119,140 +403,111 @@ export default async function TimesheetReportPage({
         </div>
       </div>
 
-      <form className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4">
-        <div>
-          <label className="block text-xs text-slate-500">From</label>
-          <input
-            type="date"
-            name="from"
-            defaultValue={from}
-            className="mt-1 rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-          />
-        </div>
-        <div>
-          <label className="block text-xs text-slate-500">To</label>
-          <input
-            type="date"
-            name="to"
-            defaultValue={to}
-            className="mt-1 rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-          />
-        </div>
-        <div>
-          <label className="block text-xs text-slate-500">Client</label>
-          <select
-            name="clientId"
-            defaultValue={params.clientId ?? ""}
-            className="mt-1 rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-          >
-            <option value="">All clients</option>
-            <option value="internal">Internal / Admin</option>
-            {clients?.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.display_name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="block text-xs text-slate-500">Staff</label>
-          <select
-            name="staffId"
-            defaultValue={params.staffId ?? ""}
-            className="mt-1 rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-          >
-            <option value="">All staff</option>
-            {staffList?.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.full_name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="block text-xs text-slate-500">Category</label>
-          <select
-            name="categoryId"
-            defaultValue={params.categoryId ?? ""}
-            className="mt-1 rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-          >
-            <option value="">All categories</option>
-            {categories?.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <button
-          type="submit"
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
-        >
-          Apply filters
-        </button>
-      </form>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 bg-white">
-          <h2 className="border-b border-slate-100 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
-            Hours by staff, by week
-          </h2>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-xs uppercase tracking-wide text-slate-400">
-                <th className="px-4 py-2 font-medium">Staff</th>
-                <th className="px-2 py-2 font-medium">Week of</th>
-                <th className="px-4 py-2 text-right font-medium">Hours</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {staffWeekRows.map((r) => (
-                <tr key={`${r.staffName}|${r.weekMonday}`}>
-                  <td className="px-4 py-2 text-slate-900">{r.staffName}</td>
-                  <td className="px-2 py-2 text-slate-500">{formatWeekLabel(r.weekMonday)}</td>
-                  <td className="px-4 py-2 text-right font-medium text-slate-900">{r.hours.toFixed(2)}</td>
-                </tr>
-              ))}
-              {staffWeekRows.length === 0 && (
-                <tr>
-                  <td colSpan={3} className="px-4 py-6 text-sm text-slate-400">
-                    No entries in this range.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white">
-          <h2 className="border-b border-slate-100 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
-            Hours by client
-          </h2>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-xs uppercase tracking-wide text-slate-400">
-                <th className="px-4 py-2 font-medium">Client</th>
-                <th className="px-4 py-2 text-right font-medium">Hours</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {clientRows.map(([name, hours]) => (
-                <tr key={name}>
-                  <td className="px-4 py-2 text-slate-900">{name}</td>
-                  <td className="px-4 py-2 text-right font-medium text-slate-900">{hours.toFixed(2)}</td>
-                </tr>
-              ))}
-              {clientRows.length === 0 && (
-                <tr>
-                  <td colSpan={2} className="px-4 py-6 text-sm text-slate-400">
-                    No entries in this range.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+      <div className="flex flex-wrap gap-1 border-b border-slate-200">
+        {VIEWS.map((v) => (
+          <Link key={v.key} href={qs({ view: v.key })} className={tab(v.key === view)}>
+            {v.label}
+          </Link>
+        ))}
       </div>
+
+      {view !== "trend" && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {RANGES.filter((r) => r.key !== "custom").map((r) => (
+            <Link
+              key={r.key}
+              href={`/timesheet/report?${new URLSearchParams({ view, range: r.key })}`}
+              className={`rounded-full border px-3 py-1 text-xs font-medium ${range === r.key ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}
+            >
+              {r.label}
+            </Link>
+          ))}
+          <form className="ml-2 flex items-center gap-2">
+            <input type="hidden" name="view" value={view} />
+            <input type="hidden" name="range" value="custom" />
+            <input type="date" name="from" defaultValue={from} className="rounded-md border border-slate-300 px-2 py-1 text-xs" />
+            <span className="text-xs text-slate-400">to</span>
+            <input type="date" name="to" defaultValue={to} className="rounded-md border border-slate-300 px-2 py-1 text-xs" />
+            <button className={`rounded-full border px-3 py-1 text-xs font-medium ${range === "custom" ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}>Custom range</button>
+          </form>
+        </div>
+      )}
+
+      {body}
     </div>
   );
 }
+
+function EmptyRow({ cols }: { cols: number }) {
+  return (
+    <tr>
+      <td colSpan={cols} className="px-4 py-8 text-center text-slate-400">
+        No hours logged in this period.
+      </td>
+    </tr>
+  );
+}
+
+function WeekBlock({
+  mon,
+  staff,
+  grid,
+  holidays,
+  today,
+  scheduleOf,
+  detailHref,
+}: {
+  mon: string;
+  staff: { id: string; full_name: string }[];
+  grid: Map<string, number[]>;
+  holidays: Set<string>;
+  today: string;
+  scheduleOf: (id: string) => Schedule;
+  detailHref: (staffId: string) => string;
+}) {
+  const sun = addDaysISO(mon, 6);
+  return (
+    <>
+      <tr className="bg-slate-50">
+        <td colSpan={12} className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          Week of {shortDate(mon)} – {shortDate(sun)}
+        </td>
+      </tr>
+      {staff.map((s) => {
+        const days = grid.get(`${s.id}|${mon}`) ?? [0, 0, 0, 0, 0, 0, 0];
+        const sch = scheduleOf(s.id);
+        const hours = days.reduce((a, b) => a + b, 0);
+        const exp = expectedHours(mon, sun, sch, holidays, today);
+        const diff = hours - exp;
+        return (
+          <tr key={s.id} className="border-b border-slate-100 last:border-0">
+            <td className="px-3 py-2 font-medium text-slate-900">{s.full_name}</td>
+            {days.map((h, i) => {
+              const date = addDaysISO(mon, i);
+              const st = dayStatus(date, h, sch, holidays, today);
+              return (
+                <td key={i} className="px-0.5 py-1">
+                  <div
+                    title={st === "holiday" ? "Statutory holiday" : st === "none" ? "No hours logged" : st === "light" ? "Lighter than expected" : undefined}
+                    className={`rounded px-1 py-1 text-center font-mono text-xs ${STATUS_STYLE[st]}`}
+                  >
+                    {h ? fmt(h) : st === "holiday" ? "🎉" : "·"}
+                  </div>
+                </td>
+              );
+            })}
+            <td className="px-3 py-2 text-right font-mono font-semibold">{fmt(hours)}</td>
+            <td className="px-3 py-2 text-right font-mono text-slate-500">{fmt(exp)}</td>
+            <td className={`px-3 py-2 text-right font-mono ${diff < -0.01 ? "text-red-600" : "text-slate-400"}`}>{Math.abs(diff) < 0.01 ? "—" : `${diff > 0 ? "+" : ""}${fmt(diff)}`}</td>
+            <td className="px-3 py-2 text-right">
+              <Link href={detailHref(s.id)} className="text-xs text-slate-500 underline hover:text-slate-900">
+                What they worked on →
+              </Link>
+            </td>
+          </tr>
+        );
+      })}
+    </>
+  );
+}
+

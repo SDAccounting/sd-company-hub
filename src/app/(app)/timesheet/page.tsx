@@ -136,7 +136,7 @@ export default async function TimesheetPage({
       categories={(categories ?? []).map((c) => ({ id: c.id, name: c.name, active: c.active }))}
       entries={entries ?? []}
       todayIso={todayISO()}
-      canSeeReport={access.staff.role === "admin" || access.staff.role === "manager"}
+      canSeeReport={access.staff.role === "admin"}
     />
   );
 }

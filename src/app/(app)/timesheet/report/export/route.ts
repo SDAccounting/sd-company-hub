@@ -16,7 +16,7 @@ interface EntryRow {
 
 export async function GET(request: Request) {
   const access = await getStaffAccess();
-  if (!access.staff || (access.staff.role !== "admin" && access.staff.role !== "manager")) {
+  if (!access.staff || access.staff.role !== "admin") {
     return new Response("Forbidden", { status: 403 });
   }
 
