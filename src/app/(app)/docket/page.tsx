@@ -27,11 +27,11 @@ const NOTICES: Record<string, string> = {
   notconfigured: "Outlook sign-in isn't set up in the Hub yet.",
 };
 
-export default async function DocketPage({ searchParams }: { searchParams: Promise<{ person?: string; outlook?: string }> }) {
+export default async function DocketPage({ searchParams }: { searchParams: Promise<{ person?: string; outlook?: string; why?: string }> }) {
   const access = await getStaffAccess();
   if (!access.staff) return null;
   const isAdmin = access.staff.role === "admin";
-  const { person, outlook } = await searchParams;
+  const { person, outlook, why } = await searchParams;
 
   const supabase = await createClient();
   const [{ data: rows }, { data: staff }] = await Promise.all([
@@ -100,7 +100,7 @@ export default async function DocketPage({ searchParams }: { searchParams: Promi
           text: s.suggested_text,
           bucket: s.suggested_bucket,
         }))}
-        notice={outlook ? NOTICES[outlook] ?? null : null}
+        notice={outlook ? `${NOTICES[outlook] ?? ""}${why ? ` Reason: ${why}` : ""}`.trim() || null : null}
       />
     );
   }
