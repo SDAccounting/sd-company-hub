@@ -1,0 +1,114 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getStaffAccess } from "@/lib/access";
+import { accessTokenFor, searchMail, type MailItem } from "@/lib/microsoft";
+import { scanInbox } from "@/lib/docket-inbox";
+import type { Bucket } from "./actions";
+
+const BUCKETS: Bucket[] = ["today", "week", "future"];
+
+async function me() {
+  const access = await getStaffAccess();
+  return access.staff;
+}
+
+/** The "Check inbox now" button. */
+export async function scanNow(): Promise<{ message: string }> {
+  const staff = await me();
+  if (!staff) return { message: "Not signed in." };
+  const r = await scanInbox(staff.id, true);
+  revalidatePath("/docket");
+  if (!r.ok) return { message: r.error ?? "The inbox check failed." };
+  return { message: r.added > 0 ? `Checked ${r.checked} emails: ${r.added} look like they need you.` : `Checked ${r.checked} emails: nothing waiting on you.` };
+}
+
+export async function acceptSuggestion(id: string, bucket: Bucket, text: string): Promise<{ error?: string }> {
+  const staff = await me();
+  if (!staff) return { error: "Not signed in." };
+  if (!BUCKETS.includes(bucket)) return { error: "Pick when it's due." };
+  const trimmed = text.trim();
+  if (!trimmed) return { error: "A task can't be empty." };
+
+  const supabase = await createClient();
+  const { data: s } = await supabase
+    .from("docket_suggestions")
+    .select("from_email, web_link")
+    .eq("id", id)
+    .eq("staff_id", staff.id)
+    .maybeSingle<{ from_email: string | null; web_link: string | null }>();
+  if (!s) return { error: "That suggestion is gone." };
+
+  const { error } = await supabase.from("docket_tasks").insert({
+    assignee_staff_id: staff.id,
+    created_by_staff_id: staff.id,
+    text: trimmed,
+    bucket,
+    kind: "✉️",
+    source: "email",
+    from_email: s.from_email,
+    web_link: s.web_link,
+  });
+  if (error) return { error: error.message };
+  await supabase.from("docket_suggestions").update({ status: "accepted" }).eq("id", id);
+  revalidatePath("/docket");
+  return {};
+}
+
+export async function dismissSuggestion(id: string): Promise<{ error?: string }> {
+  const staff = await me();
+  if (!staff) return { error: "Not signed in." };
+  const supabase = await createClient();
+  const { error } = await supabase.from("docket_suggestions").update({ status: "dismissed" }).eq("id", id).eq("staff_id", staff.id);
+  if (error) return { error: error.message };
+  revalidatePath("/docket");
+  return {};
+}
+
+/** Free-text inbox search, for pulling in an email the daily scan skipped. */
+export async function searchInbox(query: string): Promise<{ items?: MailItem[]; error?: string }> {
+  const staff = await me();
+  if (!staff) return { error: "Not signed in." };
+  const q = query.trim();
+  if (q.length < 2) return { error: "Type a sender, subject or keyword." };
+  try {
+    const token = await accessTokenFor(staff.id);
+    return { items: await searchMail(token, q) };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "The search failed." };
+  }
+}
+
+export async function addFromSearch(item: { text: string; bucket: Bucket; fromEmail: string; webLink: string }): Promise<{ error?: string }> {
+  const staff = await me();
+  if (!staff) return { error: "Not signed in." };
+  if (!BUCKETS.includes(item.bucket)) return { error: "Pick when it's due." };
+  const text = item.text.trim();
+  if (!text) return { error: "A task can't be empty." };
+  const supabase = await createClient();
+  const { error } = await supabase.from("docket_tasks").insert({
+    assignee_staff_id: staff.id,
+    created_by_staff_id: staff.id,
+    text,
+    bucket: item.bucket,
+    kind: "✉️",
+    source: "email",
+    from_email: item.fromEmail || null,
+    web_link: item.webLink || null,
+  });
+  if (error) return { error: error.message };
+  revalidatePath("/docket");
+  return {};
+}
+
+export async function disconnectOutlook(): Promise<{ error?: string }> {
+  const staff = await me();
+  if (!staff) return { error: "Not signed in." };
+  const db = createAdminClient();
+  await db.from("docket_ms_connections").delete().eq("staff_id", staff.id);
+  await db.from("docket_suggestions").delete().eq("staff_id", staff.id).eq("status", "pending");
+  revalidatePath("/docket");
+  return {};
+}

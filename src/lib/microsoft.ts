@@ -1,0 +1,142 @@
+import { createAdminClient } from "@/lib/supabase/admin";
+import { open, seal } from "@/lib/secret-box";
+
+// Microsoft sign-in and the read-only mailbox calls the Docket uses.
+// Scopes: Mail.Read (read the inbox), offline_access (a refresh token, so the
+// daily scan works without anyone signing in), User.Read (who signed in).
+
+export const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "https://sd-company-hub.vercel.app";
+export const MS_REDIRECT = `${APP_URL}/api/microsoft/callback`;
+const SCOPE = "offline_access Mail.Read User.Read";
+
+function config() {
+  const clientId = process.env.MS_CLIENT_ID;
+  const tenant = process.env.MS_TENANT_ID;
+  const secret = process.env.MS_CLIENT_SECRET;
+  if (!clientId || !tenant || !secret) throw new Error("Microsoft sign-in isn't configured (MS_CLIENT_ID, MS_TENANT_ID, MS_CLIENT_SECRET).");
+  return { clientId, tenant, secret };
+}
+
+export function authorizeUrl(state: string): string {
+  const { clientId, tenant } = config();
+  const p = new URLSearchParams({
+    client_id: clientId,
+    response_type: "code",
+    redirect_uri: MS_REDIRECT,
+    response_mode: "query",
+    scope: SCOPE,
+    state,
+    prompt: "select_account",
+  });
+  return `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/authorize?${p}`;
+}
+
+interface TokenResponse {
+  access_token: string;
+  refresh_token?: string;
+  expires_in: number;
+  error?: string;
+  error_description?: string;
+}
+
+async function tokenRequest(params: Record<string, string>): Promise<TokenResponse> {
+  const { clientId, tenant, secret } = config();
+  const res = await fetch(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: clientId, client_secret: secret, scope: SCOPE, redirect_uri: MS_REDIRECT, ...params }),
+    cache: "no-store",
+  });
+  const json = (await res.json()) as TokenResponse;
+  if (!res.ok || !json.access_token) throw new Error(json.error_description?.split("\r")[0] ?? json.error ?? `Microsoft refused (${res.status})`);
+  return json;
+}
+
+/** Trades the sign-in code for tokens, and stores the refresh token (encrypted). */
+export async function completeSignIn(staffId: string, code: string): Promise<{ email: string | null }> {
+  const t = await tokenRequest({ grant_type: "authorization_code", code });
+  if (!t.refresh_token) throw new Error("Microsoft didn't return a refresh token. Make sure offline_access is granted.");
+  const me = await fetch("https://graph.microsoft.com/v1.0/me?$select=mail,userPrincipalName", {
+    headers: { Authorization: `Bearer ${t.access_token}` },
+    cache: "no-store",
+  });
+  const profile = me.ok ? ((await me.json()) as { mail?: string; userPrincipalName?: string }) : {};
+  const email = profile.mail ?? profile.userPrincipalName ?? null;
+
+  const { error } = await createAdminClient()
+    .from("docket_ms_connections")
+    .upsert({ staff_id: staffId, ms_email: email, refresh_token_enc: seal(t.refresh_token), connected_at: new Date().toISOString(), last_error: null }, { onConflict: "staff_id" });
+  if (error) throw new Error(error.message);
+  return { email };
+}
+
+/** A fresh access token for this person, rotating the stored refresh token. */
+export async function accessTokenFor(staffId: string): Promise<string> {
+  const db = createAdminClient();
+  const { data } = await db.from("docket_ms_connections").select("refresh_token_enc").eq("staff_id", staffId).maybeSingle<{ refresh_token_enc: string }>();
+  if (!data) throw new Error("Outlook isn't connected.");
+  try {
+    const t = await tokenRequest({ grant_type: "refresh_token", refresh_token: open(data.refresh_token_enc) });
+    if (t.refresh_token) await db.from("docket_ms_connections").update({ refresh_token_enc: seal(t.refresh_token) }).eq("staff_id", staffId);
+    return t.access_token;
+  } catch (e) {
+    await db.from("docket_ms_connections").update({ last_error: e instanceof Error ? e.message : "Couldn't refresh the Microsoft sign-in." }).eq("staff_id", staffId);
+    throw e;
+  }
+}
+
+export interface MailItem {
+  id: string;
+  subject: string;
+  fromName: string;
+  fromEmail: string;
+  preview: string;
+  receivedAt: string;
+  webLink: string;
+}
+
+interface GraphMessage {
+  id: string;
+  subject?: string;
+  from?: { emailAddress?: { name?: string; address?: string } };
+  bodyPreview?: string;
+  receivedDateTime?: string;
+  webLink?: string;
+}
+
+const SELECT = "id,subject,from,bodyPreview,receivedDateTime,webLink";
+
+function toItem(m: GraphMessage): MailItem {
+  return {
+    id: m.id,
+    subject: m.subject?.trim() || "(no subject)",
+    fromName: m.from?.emailAddress?.name ?? m.from?.emailAddress?.address ?? "Unknown sender",
+    fromEmail: m.from?.emailAddress?.address ?? "",
+    preview: (m.bodyPreview ?? "").replace(/\s+/g, " ").trim(),
+    receivedAt: m.receivedDateTime ?? "",
+    webLink: m.webLink ?? "",
+  };
+}
+
+async function graph(token: string, path: string): Promise<GraphMessage[]> {
+  const res = await fetch(`https://graph.microsoft.com/v1.0${path}`, {
+    headers: { Authorization: `Bearer ${token}`, Prefer: 'outlook.body-content-type="text"', ConsistencyLevel: "eventual" },
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Outlook said ${res.status}: ${(await res.text()).slice(0, 160)}`);
+  return ((await res.json()) as { value?: GraphMessage[] }).value ?? [];
+}
+
+/** Inbox messages that arrived since `sinceIso`, newest first. */
+export async function inboxSince(token: string, sinceIso: string, top = 60): Promise<MailItem[]> {
+  const filter = encodeURIComponent(`receivedDateTime ge ${sinceIso}`);
+  const rows = await graph(token, `/me/mailFolders/inbox/messages?$filter=${filter}&$orderby=receivedDateTime desc&$top=${top}&$select=${SELECT}`);
+  return rows.map(toItem);
+}
+
+/** Free-text search across the mailbox. */
+export async function searchMail(token: string, query: string, top = 8): Promise<MailItem[]> {
+  const q = encodeURIComponent(`"${query.replace(/"/g, " ")}"`);
+  const rows = await graph(token, `/me/messages?$search=${q}&$top=${top}&$select=${SELECT}`);
+  return rows.map(toItem);
+}

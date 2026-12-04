@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { getStaffAccess } from "@/lib/access";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { DocketBoard, type DocketTask } from "./board";
+import { InboxPanel } from "./inbox-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -18,11 +20,18 @@ interface Row {
   created_at: string;
 }
 
-export default async function DocketPage({ searchParams }: { searchParams: Promise<{ person?: string }> }) {
+const NOTICES: Record<string, string> = {
+  connected: "Outlook connected. Your inbox has been checked for the first time.",
+  declined: "Outlook wasn't connected: access was declined on the Microsoft page.",
+  failed: "Couldn't connect Outlook. Try again, and let Brad know if it keeps failing.",
+  notconfigured: "Outlook sign-in isn't set up in the Hub yet.",
+};
+
+export default async function DocketPage({ searchParams }: { searchParams: Promise<{ person?: string; outlook?: string }> }) {
   const access = await getStaffAccess();
   if (!access.staff) return null;
   const isAdmin = access.staff.role === "admin";
-  const { person } = await searchParams;
+  const { person, outlook } = await searchParams;
 
   const supabase = await createClient();
   const [{ data: rows }, { data: staff }] = await Promise.all([
@@ -51,5 +60,39 @@ export default async function DocketPage({ searchParams }: { searchParams: Promi
     createdAt: r.created_at,
   }));
 
-  return <DocketBoard tasks={tasks} people={people} meId={access.staff.id} viewingId={viewingId} isAdmin={isAdmin} />;
+  // Inbox suggestions are private to each person, so they only load on your own board.
+  let inbox: React.ReactNode = null;
+  if (viewingId === access.staff.id) {
+    const [{ data: conn }, { data: sugg }] = await Promise.all([
+      createAdminClient()
+        .from("docket_ms_connections")
+        .select("ms_email, last_scan_at, last_error")
+        .eq("staff_id", viewingId)
+        .maybeSingle<{ ms_email: string | null; last_scan_at: string | null; last_error: string | null }>(),
+      supabase
+        .from("docket_suggestions")
+        .select("id, from_name, subject, received_at, web_link, suggested_text, suggested_bucket")
+        .eq("status", "pending")
+        .order("received_at", { ascending: false })
+        .returns<{ id: string; from_name: string | null; subject: string | null; received_at: string | null; web_link: string | null; suggested_text: string; suggested_bucket: "today" | "week" | "future" }[]>(),
+    ]);
+    inbox = (
+      <InboxPanel
+        configured={!!(process.env.MS_CLIENT_ID && process.env.MS_TENANT_ID && process.env.MS_CLIENT_SECRET)}
+        connection={conn ? { email: conn.ms_email, lastScanAt: conn.last_scan_at, error: conn.last_error } : null}
+        suggestions={(sugg ?? []).map((s) => ({
+          id: s.id,
+          fromName: s.from_name ?? "Unknown sender",
+          subject: s.subject ?? "",
+          receivedAt: s.received_at,
+          webLink: s.web_link,
+          text: s.suggested_text,
+          bucket: s.suggested_bucket,
+        }))}
+        notice={outlook ? NOTICES[outlook] ?? null : null}
+      />
+    );
+  }
+
+  return <DocketBoard tasks={tasks} people={people} meId={access.staff.id} viewingId={viewingId} isAdmin={isAdmin} inbox={inbox} />;
 }

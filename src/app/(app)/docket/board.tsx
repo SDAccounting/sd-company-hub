@@ -53,12 +53,14 @@ export function DocketBoard({
   meId,
   viewingId,
   isAdmin,
+  inbox,
 }: {
   tasks: DocketTask[];
   people: { id: string; name: string }[];
   meId: string;
   viewingId: string;
   isAdmin: boolean;
+  inbox?: React.ReactNode;
 }) {
   const router = useRouter();
   const [optimistic, apply] = useOptimistic(tasks, reduce);
@@ -194,6 +196,8 @@ export function DocketBoard({
       )}
 
       {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</div>}
+
+      {viewingOwn && inbox}
 
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex flex-col gap-2 sm:flex-row">
