@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useOptimistic, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { addDocketTask, deleteDocketTask, markDocketSeen, updateDocketTask, type Bucket } from "./actions";
+import { addDocketTask, deleteDocketTask, markDocketSeen, reassignDocketTask, updateDocketTask, type Bucket } from "./actions";
 
 export interface DocketTask {
   id: string;
@@ -75,6 +75,7 @@ export function DocketBoard({
   const [assignee, setAssignee] = useState(viewingId);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
+  const [reassigningId, setReassigningId] = useState<string | null>(null);
   const [overBucket, setOverBucket] = useState<Bucket | null>(null);
   const [listening, setListening] = useState(false);
 
@@ -331,6 +332,34 @@ export function DocketBoard({
                         )}
                         <span className="ml-auto font-mono">{ageLabel(t.createdAt)}</span>
                       </div>
+                      {reassigningId === t.id && (
+                        <div className="mt-2 flex items-center gap-2 text-xs">
+                          <span className="text-slate-500">Give to</span>
+                          <select
+                            autoFocus
+                            defaultValue=""
+                            onChange={(e) => {
+                              const to = e.target.value;
+                              if (!to) return;
+                              setReassigningId(null);
+                              run({ kind: "patch", id: t.id, patch: { assigneeId: to, createdById: meId, unseen: to !== meId } }, () => reassignDocketTask(t.id, to));
+                            }}
+                            className="rounded border border-slate-300 px-1.5 py-1"
+                          >
+                            <option value="">Choose a person…</option>
+                            {people
+                              .filter((p) => p.id !== t.assigneeId)
+                              .map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.id === meId ? "Me" : p.name}
+                                </option>
+                              ))}
+                          </select>
+                          <button onClick={() => setReassigningId(null)} className="text-slate-400 hover:text-slate-700">
+                            Cancel
+                          </button>
+                        </div>
+                      )}
                     </div>
                     <div className={`flex shrink-0 gap-0.5 text-slate-400 ${readOnly ? "hidden" : ""}`}>
                       {BUCKETS.filter((x) => x !== t.bucket).map((x) => (
@@ -343,6 +372,13 @@ export function DocketBoard({
                           {x === "today" ? "⏫" : x === "future" ? "⏬" : "↔"}
                         </button>
                       ))}
+                      <button
+                        title="Give to someone else"
+                        onClick={() => setReassigningId(reassigningId === t.id ? null : t.id)}
+                        className="h-6 w-6 rounded hover:bg-slate-100 hover:text-slate-700"
+                      >
+                        👤
+                      </button>
                       <button
                         title="Delete"
                         onClick={() => run({ kind: "remove", id: t.id }, () => deleteDocketTask(t.id))}

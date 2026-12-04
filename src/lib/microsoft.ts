@@ -117,6 +117,7 @@ export interface MailItem {
   preview: string;
   receivedAt: string;
   webLink: string;
+  conversationId: string;
 }
 
 interface GraphMessage {
@@ -126,9 +127,11 @@ interface GraphMessage {
   bodyPreview?: string;
   receivedDateTime?: string;
   webLink?: string;
+  conversationId?: string;
+  sentDateTime?: string;
 }
 
-const SELECT = "id,subject,from,bodyPreview,receivedDateTime,webLink";
+const SELECT = "id,subject,from,bodyPreview,receivedDateTime,webLink,conversationId";
 
 function toItem(m: GraphMessage): MailItem {
   return {
@@ -139,6 +142,7 @@ function toItem(m: GraphMessage): MailItem {
     preview: (m.bodyPreview ?? "").replace(/\s+/g, " ").trim(),
     receivedAt: m.receivedDateTime ?? "",
     webLink: m.webLink ?? "",
+    conversationId: m.conversationId ?? "",
   };
 }
 
@@ -163,4 +167,20 @@ export async function searchMail(token: string, query: string, top = 8): Promise
   const q = encodeURIComponent(`"${query.replace(/"/g, " ")}"`);
   const rows = await graph(token, `/me/messages?$search=${q}&$top=${top}&$select=${SELECT}`);
   return rows.map(toItem);
+}
+
+/**
+ * When the person last sent something in each conversation since `sinceIso`
+ * (conversation id -> sent time). Used to skip emails they've already answered.
+ */
+export async function sentSince(token: string, sinceIso: string): Promise<Map<string, string>> {
+  const filter = encodeURIComponent(`sentDateTime ge ${sinceIso}`);
+  const rows = await graph(token, `/me/mailFolders/sentitems/messages?$filter=${filter}&$top=100&$select=conversationId,sentDateTime`);
+  const latest = new Map<string, string>();
+  for (const r of rows) {
+    if (!r.conversationId || !r.sentDateTime) continue;
+    const prev = latest.get(r.conversationId);
+    if (!prev || r.sentDateTime > prev) latest.set(r.conversationId, r.sentDateTime);
+  }
+  return latest;
 }

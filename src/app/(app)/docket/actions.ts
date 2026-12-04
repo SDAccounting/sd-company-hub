@@ -65,6 +65,26 @@ export async function updateDocketTask(
   return {};
 }
 
+/** Hands a task to someone else. They get the "new task from you" banner. */
+export async function reassignDocketTask(id: string, toId: string): Promise<{ error?: string }> {
+  const access = await getStaffAccess();
+  if (!access.staff) return { error: "Not signed in." };
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("docket_tasks")
+    .update({
+      assignee_staff_id: toId,
+      created_by_staff_id: access.staff.id,
+      unseen: toId !== access.staff.id,
+    })
+    .eq("id", id)
+    .select("id");
+  if (error) return { error: error.message };
+  if (!data || data.length === 0) return { error: "You can't reassign that task." };
+  revalidatePath("/docket");
+  return {};
+}
+
 export async function deleteDocketTask(id: string): Promise<{ error?: string }> {
   const access = await getStaffAccess();
   if (!access.staff) return { error: "Not signed in." };

@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { accessTokenFor, inboxSince, type MailItem } from "@/lib/microsoft";
+import { accessTokenFor, inboxSince, sentSince, type MailItem } from "@/lib/microsoft";
 
 // The Docket's inbox scan: read what arrived, ask Claude which emails are
 // waiting on the person, and store those as suggestions they can accept.
@@ -74,7 +74,13 @@ export async function scanInbox(staffId: string, force = false): Promise<ScanRes
     // Skip anything already suggested (accepted or dismissed included).
     const { data: known } = await db.from("docket_suggestions").select("msg_key").eq("staff_id", staffId).in("msg_key", emails.map((e) => e.id));
     const seen = new Set((known ?? []).map((k) => k.msg_key));
-    const fresh = emails.filter((e) => !seen.has(e.id)).slice(0, 60);
+    // Skip anything you've already replied to: a message you sent in the same conversation after it arrived.
+    const sent = await sentSince(token, new Date(since).toISOString()).catch(() => new Map<string, string>());
+    const answered = (e: MailItem) => {
+      const when = e.conversationId ? sent.get(e.conversationId) : undefined;
+      return !!when && when > e.receivedAt;
+    };
+    const fresh = emails.filter((e) => !seen.has(e.id) && !answered(e)).slice(0, 60);
 
     let added = 0;
     if (fresh.length > 0) {
