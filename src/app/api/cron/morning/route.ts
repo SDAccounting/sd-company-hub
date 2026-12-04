@@ -1,0 +1,48 @@
+import { NextResponse } from "next/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { scanInbox } from "@/lib/docket-inbox";
+import { buildReminders, sendResend } from "@/lib/remit-reminders";
+
+// The weekday morning job: everyone's Docket inbox check, then the remittance
+// reminder emails. Vercel only schedules in UTC, so vercel.json runs this at
+// both 10:00 and 11:00 UTC and the job only acts when it's 6 o'clock in Toronto,
+// which keeps it at 6am through daylight saving changes. (Vercel's free plan
+// fires within the scheduled hour, so "6am" means 6:00 to 6:59.)
+//
+// ?force=1 skips the clock check, for testing.
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+const torontoHour = () =>
+  Number(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
+
+export async function GET(request: Request) {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) return NextResponse.json({ error: "CRON_SECRET is not set." }, { status: 500 });
+  if (request.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const force = new URL(request.url).searchParams.get("force") === "1";
+  const hour = torontoHour();
+  if (!force && hour !== 6) return NextResponse.json({ ok: true, skipped: true, torontoHour: hour });
+
+  // 1. Docket inbox checks.
+  const db = createAdminClient();
+  const { data: people } = await db.from("docket_ms_connections").select("staff_id").returns<{ staff_id: string }[]>();
+  const scans = [];
+  for (const p of people ?? []) scans.push({ staffId: p.staff_id, ...(await scanInbox(p.staff_id)) });
+
+  // 2. Remittance reminder emails.
+  const reminders: { to: string; items: number; sent: boolean; error?: string }[] = [];
+  try {
+    const { emails } = await buildReminders(false);
+    for (const e of emails) {
+      const r = await sendResend({ to: e.to, cc: e.cc, subject: e.subject, html: e.html });
+      reminders.push({ to: e.to, items: e.items, sent: r.ok, error: r.error });
+    }
+  } catch (e) {
+    reminders.push({ to: "(all)", items: 0, sent: false, error: e instanceof Error ? e.message : "Couldn't build the reminders." });
+  }
+
+  return NextResponse.json({ ok: true, torontoHour: hour, scans, reminders });
+}
