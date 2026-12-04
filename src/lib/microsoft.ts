@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { open, seal } from "@/lib/secret-box";
 
@@ -15,6 +16,29 @@ function config() {
   const secret = process.env.MS_CLIENT_SECRET;
   if (!clientId || !tenant || !secret) throw new Error("Microsoft sign-in isn't configured (MS_CLIENT_ID, MS_TENANT_ID, MS_CLIENT_SECRET).");
   return { clientId, tenant, secret };
+}
+
+// The "this sign-in started from the Hub" check. The state sent to Microsoft is
+// signed with the app secret and carries the person's id and the time, so it
+// needs no cookie and survives retries and extra tabs.
+export function signState(staffId: string): string {
+  const body = `${staffId}.${Date.now()}`;
+  const mac = createHmac("sha256", config().secret).update(`ms-state:${body}`).digest("hex").slice(0, 32);
+  return `${body}.${mac}`;
+}
+
+export function verifyState(state: string | null, staffId: string): string | null {
+  if (!state) return "Microsoft didn't send the sign-in check.";
+  const parts = state.split(".");
+  if (parts.length !== 3) return "The sign-in check was malformed. Try again.";
+  const [id, ts, mac] = parts;
+  const expected = createHmac("sha256", config().secret).update(`ms-state:${id}.${ts}`).digest("hex").slice(0, 32);
+  const a = Buffer.from(mac);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return "The sign-in check didn't verify. Try again.";
+  if (id !== staffId) return "This sign-in was started by a different person.";
+  if (Date.now() - Number(ts) > 15 * 60 * 1000) return "That sign-in took too long. Try again.";
+  return null;
 }
 
 export function authorizeUrl(state: string): string {
