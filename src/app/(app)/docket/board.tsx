@@ -86,7 +86,7 @@ export function DocketBoard({
   // Pick up tasks other people add while this page is open.
   useEffect(() => {
     const refresh = () => router.refresh();
-    const timer = setInterval(refresh, 60000);
+    const timer = setInterval(refresh, 10 * 60000);
     window.addEventListener("focus", refresh);
     return () => {
       clearInterval(timer);
@@ -399,7 +399,7 @@ export function DocketBoard({
         <button onClick={() => setShowDone(!showDone)} className="text-xs text-slate-500 underline hover:text-slate-800">
           {showDone ? "Hide completed" : "Show completed"}
         </button>
-        <span className="font-mono text-xs text-slate-400">synced · refreshes every minute</span>
+        <span className="font-mono text-xs text-slate-400">synced · updates when you return to this tab</span>
       </div>
     </div>
   );
