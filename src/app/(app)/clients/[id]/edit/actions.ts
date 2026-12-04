@@ -52,7 +52,10 @@ export async function updateClient(clientId: string, formData: FormData) {
   for (const role of ["preparer", "reviewer"] as const) {
     const id = String(formData.get(`${role}_staff_id`) ?? "");
     update[`${role}_staff_id`] = id || null;
-    if (id) update[`${role}_name`] = nameOf(id);
+    if (id) {
+      const n = nameOf(id); // null when the person is hidden from you: keep the stored name
+      if (n) update[`${role}_name`] = n;
+    }
   }
 
   const { data: saved, error } = await supabase.from("clients").update(update).eq("id", clientId).select("id");

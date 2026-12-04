@@ -52,14 +52,17 @@ export function DocketBoard({
   people,
   meId,
   viewingId,
-  isAdmin,
+  chips,
+  readOnly = false,
   inbox,
 }: {
   tasks: DocketTask[];
   people: { id: string; name: string }[];
   meId: string;
   viewingId: string;
-  isAdmin: boolean;
+  /** Boards this person may switch between (admins: everyone; a viewer: themselves plus who they can see). */
+  chips: { id: string; name: string }[];
+  readOnly?: boolean;
   inbox?: React.ReactNode;
 }) {
   const router = useRouter();
@@ -166,9 +169,9 @@ export function DocketBoard({
         </span>
       </div>
 
-      {isAdmin && (
+      {chips.length > 1 && (
         <div className="flex flex-wrap gap-2">
-          {people.map((p) => (
+          {chips.map((p) => (
             <Link
               key={p.id}
               href={p.id === meId ? "/docket" : `/docket?person=${p.id}`}
@@ -199,6 +202,9 @@ export function DocketBoard({
 
       {viewingOwn && inbox}
 
+      {readOnly && <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-500">You can view {nameOf(viewingId)}&apos;s docket but not change it.</div>}
+
+      {!readOnly && (
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex flex-col gap-2 sm:flex-row">
           <input
@@ -235,6 +241,7 @@ export function DocketBoard({
           ))}
         </div>
       </div>
+      )}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {BUCKETS.map((b) => {
@@ -268,7 +275,7 @@ export function DocketBoard({
                 {items.map((t) => (
                   <div
                     key={t.id}
-                    draggable={editingId !== t.id}
+                    draggable={!readOnly && editingId !== t.id}
                     onDragStart={(e) => {
                       setDragId(t.id);
                       e.dataTransfer.effectAllowed = "move";
@@ -283,6 +290,7 @@ export function DocketBoard({
                     <input
                       type="checkbox"
                       checked={t.done}
+                      disabled={readOnly}
                       onChange={(e) => run({ kind: "patch", id: t.id, patch: { done: e.target.checked } }, () => updateDocketTask(t.id, { done: e.target.checked }))}
                       className="mt-1 h-4 w-4 cursor-pointer accent-emerald-700"
                       aria-label="Mark done"
@@ -304,7 +312,7 @@ export function DocketBoard({
                           className="w-full rounded border border-emerald-600 bg-slate-50 px-1.5 py-1 text-sm focus:outline-none"
                         />
                       ) : (
-                        <div onClick={() => setEditingId(t.id)} title="Click to edit" className={`cursor-text text-sm leading-snug [overflow-wrap:anywhere] ${t.done ? "line-through" : ""}`}>
+                        <div onClick={() => !readOnly && setEditingId(t.id)} title={readOnly ? undefined : "Click to edit"} className={`cursor-text text-sm leading-snug [overflow-wrap:anywhere] ${t.done ? "line-through" : ""}`}>
                           {t.text}
                         </div>
                       )}
@@ -324,7 +332,7 @@ export function DocketBoard({
                         <span className="ml-auto font-mono">{ageLabel(t.createdAt)}</span>
                       </div>
                     </div>
-                    <div className="flex shrink-0 gap-0.5 text-slate-400">
+                    <div className={`flex shrink-0 gap-0.5 text-slate-400 ${readOnly ? "hidden" : ""}`}>
                       {BUCKETS.filter((x) => x !== t.bucket).map((x) => (
                         <button
                           key={x}

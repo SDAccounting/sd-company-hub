@@ -231,6 +231,7 @@ export function RemitSchedule(props: Props) {
           <span className="text-xs uppercase tracking-wide text-slate-400">Owner (does the work)</span>
           <select value={owner} onChange={(e) => setOwner(e.target.value)} className={inputCls}>
             <option value="">Not set</option>
+            {owner && !props.staff.some((s) => s.id === owner) && <option value={owner}>Assigned (hidden)</option>}
             {props.staff.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}

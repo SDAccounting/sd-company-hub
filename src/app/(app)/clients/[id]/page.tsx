@@ -101,6 +101,10 @@ export default async function ClientDetailPage({
   });
   const financialAccounts = financialAccountRows ?? [];
 
+  // A restricted person's name only shows to people allowed to see them (the staff list already leaves them out).
+  const visibleName = (staffId: string | null, stored: string | null) =>
+    staffId ? (staffRows ?? []).find((s) => s.id === staffId)?.full_name ?? null : stored;
+
   const hasContactInfo = client.contact_name || client.email || client.phone || client.address;
   const boundAddFinancialAccount = addFinancialAccount.bind(null, client.id);
 
@@ -138,8 +142,8 @@ export default async function ClientDetailPage({
             </>
           )}
           <Field label="Reporting frequency" value={client.reporting_frequency} />
-          <Field label="Preparer" value={client.preparer_name} />
-          <Field label="Reviewer" value={client.reviewer_name} />
+          <Field label="Preparer" value={visibleName(client.preparer_staff_id, client.preparer_name)} />
+          <Field label="Reviewer" value={visibleName(client.reviewer_staff_id, client.reviewer_name)} />
           <Field label="Service" value={client.service_level === "year_end_only" ? "Year-end only" : "Monthly"} />
         </div>
       </Card>

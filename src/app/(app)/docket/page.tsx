@@ -44,7 +44,18 @@ export default async function DocketPage({ searchParams }: { searchParams: Promi
   ]);
 
   const people = (staff ?? []).filter((s) => !/\(test\)/i.test(s.full_name)).map((s) => ({ id: s.id, name: s.full_name }));
-  const viewingId = isAdmin && person && people.some((p) => p.id === person) ? person : access.staff.id;
+
+  // Whose boards you may look at: admins see everyone's; someone named as a viewer sees just that person's (read-only).
+  const { data: grants } = await supabase
+    .from("staff_restricted_viewers")
+    .select("staff_id")
+    .eq("viewer_staff_id", access.staff.id)
+    .returns<{ staff_id: string }[]>();
+  const viewable = new Set((grants ?? []).map((g) => g.staff_id));
+  const canView = (id: string) => id === access.staff!.id || isAdmin || viewable.has(id);
+  const viewingId = person && people.some((p) => p.id === person) && canView(person) ? person : access.staff.id;
+  const chips = people.filter((p) => canView(p.id));
+  const readOnly = viewingId !== access.staff.id && !isAdmin;
 
   const tasks: DocketTask[] = (rows ?? []).map((r) => ({
     id: r.id,
@@ -94,5 +105,5 @@ export default async function DocketPage({ searchParams }: { searchParams: Promi
     );
   }
 
-  return <DocketBoard tasks={tasks} people={people} meId={access.staff.id} viewingId={viewingId} isAdmin={isAdmin} inbox={inbox} />;
+  return <DocketBoard tasks={tasks} people={people} meId={access.staff.id} viewingId={viewingId} chips={chips} readOnly={readOnly} inbox={inbox} />;
 }

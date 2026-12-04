@@ -158,7 +158,10 @@ export default async function EditClientPage({
             <label className="block">
               <span className="text-xs uppercase tracking-wide text-slate-400">Preparer</span>
               <select name="preparer_staff_id" defaultValue={client.preparer_staff_id ?? ""} className={selectCls}>
-                <option value="">{client.preparer_name ? `${client.preparer_name} (no login yet)` : "—"}</option>
+                <option value="">{client.preparer_name && !client.preparer_staff_id ? `${client.preparer_name} (no login yet)` : "—"}</option>
+                {client.preparer_staff_id && !staffList?.some((s) => s.id === client.preparer_staff_id) && (
+                  <option value={client.preparer_staff_id}>Assigned (hidden)</option>
+                )}
                 {staffList?.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.full_name}
@@ -169,7 +172,10 @@ export default async function EditClientPage({
             <label className="block">
               <span className="text-xs uppercase tracking-wide text-slate-400">Reviewer</span>
               <select name="reviewer_staff_id" defaultValue={client.reviewer_staff_id ?? ""} className={selectCls}>
-                <option value="">{client.reviewer_name ? `${client.reviewer_name} (no login yet)` : "—"}</option>
+                <option value="">{client.reviewer_name && !client.reviewer_staff_id ? `${client.reviewer_name} (no login yet)` : "—"}</option>
+                {client.reviewer_staff_id && !staffList?.some((s) => s.id === client.reviewer_staff_id) && (
+                  <option value={client.reviewer_staff_id}>Assigned (hidden)</option>
+                )}
                 {staffList?.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.full_name}
