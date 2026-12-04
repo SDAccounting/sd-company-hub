@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { acceptSuggestion, addFromSearch, dismissSuggestion, disconnectOutlook, scanNow, searchInbox } from "./inbox-actions";
+import { acceptSuggestion, addFromSearch, dismissSuggestion, disconnectOutlook, forwardFromSearch, forwardSuggestion, scanNow, searchInbox } from "./inbox-actions";
 import type { MailItem } from "@/lib/microsoft";
 import type { Bucket } from "./actions";
 
@@ -115,6 +115,9 @@ export function InboxPanel({
             Connected as {connection.email ?? "your Outlook"}
             {connection.lastScanAt && ` · last checked ${new Date(connection.lastScanAt).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" })}`}
           </span>
+          <a href="/api/microsoft/connect" className="underline hover:text-slate-700">
+            Reconnect Outlook
+          </a>
           <button
             onClick={() => confirm("Disconnect Outlook? Your pending suggestions are removed. Tasks you already added stay.") && run(disconnectOutlook)}
             className="underline hover:text-slate-700"
@@ -187,7 +190,10 @@ function SuggestionCard({
   const [text, setText] = useState(s.text);
   const [bucket, setBucket] = useState<Bucket>(s.bucket);
   const [assignee, setAssignee] = useState(meId);
+  const [forward, setForward] = useState(true);
+  const [note, setNote] = useState("");
   const toName = people.find((p) => p.id === assignee)?.name;
+  const others = assignee !== meId;
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
       <div className="flex justify-between gap-2 text-xs text-slate-500">
@@ -209,13 +215,28 @@ function SuggestionCard({
           ))}
         </select>
         <AssignPick people={people} meId={meId} value={assignee} onChange={setAssignee} />
-        <button disabled={pending} onClick={() => run(() => acceptSuggestion(s.id, bucket, text, assignee))} className="rounded-md bg-emerald-700 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
-          {assignee === meId ? "Add as task" : `Give to ${toName ?? "them"}`}
+        <button
+          disabled={pending}
+          onClick={() => run(() => (others && forward ? forwardSuggestion(s.id, assignee, bucket, text, note) : acceptSuggestion(s.id, bucket, text, assignee)))}
+          className="rounded-md bg-emerald-700 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+        >
+          {!others ? "Add as task" : forward ? `Give to ${toName ?? "them"} + forward` : `Give to ${toName ?? "them"}`}
         </button>
         <button disabled={pending} onClick={() => run(() => dismissSuggestion(s.id))} className="rounded-md border border-slate-300 px-3 py-1 text-xs text-slate-500 hover:border-red-400 hover:text-red-600 disabled:opacity-50">
           Dismiss
         </button>
       </div>
+      {others && (
+        <div className="space-y-1.5 text-xs text-slate-600">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={forward} onChange={(e) => setForward(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-700" />
+            Also forward the email to {toName} from my Outlook
+          </label>
+          {forward && (
+            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note (optional)" className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs" />
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -238,7 +259,10 @@ function SearchCard({
   const [text, setText] = useState(`Reply to ${m.fromName}: ${m.subject}`);
   const [bucket, setBucket] = useState<Bucket>("week");
   const [assignee, setAssignee] = useState(meId);
+  const [forward, setForward] = useState(true);
+  const [note, setNote] = useState("");
   const toName = people.find((p) => p.id === assignee)?.name;
+  const others = assignee !== meId;
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
       <div className="flex justify-between gap-2 text-xs text-slate-500">
@@ -263,14 +287,27 @@ function SearchCard({
         <button
           disabled={pending}
           onClick={() => {
-            run(() => addFromSearch({ text, bucket, fromEmail: m.fromEmail, webLink: m.webLink, assigneeId: assignee }));
+            run(() =>
+              others && forward
+                ? forwardFromSearch({ messageId: m.id, toId: assignee, bucket, text, note, fromEmail: m.fromEmail })
+                : addFromSearch({ text, bucket, fromEmail: m.fromEmail, webLink: m.webLink, assigneeId: assignee }),
+            );
             onAdded();
           }}
           className="rounded-md bg-emerald-700 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
         >
-          {assignee === meId ? "Add as task" : `Give to ${toName ?? "them"}`}
+          {!others ? "Add as task" : forward ? `Give to ${toName ?? "them"} + forward` : `Give to ${toName ?? "them"}`}
         </button>
       </div>
+      {others && (
+        <div className="space-y-1.5 text-xs text-slate-600">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={forward} onChange={(e) => setForward(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-700" />
+            Also forward the email to {toName} from my Outlook
+          </label>
+          {forward && <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note (optional)" className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs" />}
+        </div>
+      )}
     </div>
   );
 }

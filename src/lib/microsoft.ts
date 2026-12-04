@@ -8,7 +8,9 @@ import { open, seal } from "@/lib/secret-box";
 
 export const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "https://sd-company-hub.vercel.app";
 export const MS_REDIRECT = `${APP_URL}/api/microsoft/callback`;
-const SCOPE = "offline_access Mail.Read User.Read";
+// Mail.Send is only used when someone clicks "forward" on an email in Docket. Existing
+// connections keep working without it; forwarding asks them to reconnect once.
+const SCOPE = "offline_access Mail.Read Mail.Send User.Read";
 
 function config() {
   const clientId = process.env.MS_CLIENT_ID;
@@ -68,7 +70,13 @@ async function tokenRequest(params: Record<string, string>): Promise<TokenRespon
   const res = await fetch(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: clientId, client_secret: secret, scope: SCOPE, redirect_uri: MS_REDIRECT, ...params }),
+    // A refresh keeps the scopes originally granted, so scope is only sent with the first sign-in.
+    body: new URLSearchParams({
+      client_id: clientId,
+      client_secret: secret,
+      ...(params.grant_type === "authorization_code" ? { scope: SCOPE, redirect_uri: MS_REDIRECT } : {}),
+      ...params,
+    }),
     cache: "no-store",
   });
   const json = (await res.json()) as TokenResponse;
@@ -183,4 +191,21 @@ export async function sentSince(token: string, sinceIso: string): Promise<Map<st
     if (!prev || r.sentDateTime > prev) latest.set(r.conversationId, r.sentDateTime);
   }
   return latest;
+}
+
+/**
+ * Forwards an email from the person's own mailbox (it shows in their Sent Items).
+ * Returns null on success, or a message the person can act on.
+ */
+export async function forwardMail(token: string, messageId: string, toEmail: string, comment: string): Promise<string | null> {
+  const res = await fetch(`https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(messageId)}/forward`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ comment, toRecipients: [{ emailAddress: { address: toEmail } }] }),
+    cache: "no-store",
+  });
+  if (res.ok) return null;
+  if (res.status === 403 || res.status === 401) return "NEEDS_RECONNECT";
+  if (res.status === 404) return "That email isn't in your mailbox any more (it may have been moved or deleted).";
+  return `Outlook said ${res.status}: ${(await res.text()).slice(0, 160)}`;
 }
