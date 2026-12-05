@@ -74,7 +74,7 @@ export default async function DocketPage({ searchParams }: { searchParams: Promi
   // Inbox suggestions are private to each person, so they only load on your own board.
   let inbox: React.ReactNode = null;
   if (viewingId === access.staff.id) {
-    const [{ data: conn }, { data: sugg }] = await Promise.all([
+    const [{ data: conn }, { data: sugg }, { data: clientRows }] = await Promise.all([
       createAdminClient()
         .from("docket_ms_connections")
         .select("ms_email, last_scan_at, last_error")
@@ -82,10 +82,11 @@ export default async function DocketPage({ searchParams }: { searchParams: Promi
         .maybeSingle<{ ms_email: string | null; last_scan_at: string | null; last_error: string | null }>(),
       supabase
         .from("docket_suggestions")
-        .select("id, from_name, subject, received_at, web_link, suggested_text, suggested_bucket")
+        .select("id, from_name, from_email, subject, received_at, web_link, suggested_text, suggested_bucket, suggested_client_id, filed_client_id")
         .eq("status", "pending")
         .order("received_at", { ascending: false })
-        .returns<{ id: string; from_name: string | null; subject: string | null; received_at: string | null; web_link: string | null; suggested_text: string; suggested_bucket: "today" | "week" | "future" }[]>(),
+        .returns<{ id: string; from_name: string | null; from_email: string | null; subject: string | null; received_at: string | null; web_link: string | null; suggested_text: string; suggested_bucket: "today" | "week" | "future"; suggested_client_id: string | null; filed_client_id: string | null }[]>(),
+      supabase.from("clients").select("id, display_name").eq("status", "active").order("display_name").returns<{ id: string; display_name: string }[]>(),
     ]);
     inbox = (
       <InboxPanel
@@ -99,7 +100,11 @@ export default async function DocketPage({ searchParams }: { searchParams: Promi
           webLink: s.web_link,
           text: s.suggested_text,
           bucket: s.suggested_bucket,
+          fromEmail: s.from_email ?? "",
+          clientId: s.suggested_client_id,
+          filedClientId: s.filed_client_id,
         }))}
+        clients={(clientRows ?? []).map((c) => ({ id: c.id, name: c.display_name }))}
         people={people}
         meId={access.staff.id}
         notice={outlook ? `${NOTICES[outlook] ?? ""}${why ? ` Reason: ${why}` : ""}`.trim() || null : null}

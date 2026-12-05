@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { acceptSuggestion, addFromSearch, dismissSuggestion, disconnectOutlook, forwardFromSearch, forwardSuggestion, scanNow, searchInbox } from "./inbox-actions";
+import { acceptSuggestion, addFromSearch, dismissSuggestion, disconnectOutlook, fileToClient, forwardFromSearch, forwardSuggestion, scanNow, searchInbox } from "./inbox-actions";
 import type { MailItem } from "@/lib/microsoft";
 import type { Bucket } from "./actions";
 
@@ -14,6 +14,9 @@ export interface Suggestion {
   webLink: string | null;
   text: string;
   bucket: Bucket;
+  fromEmail: string;
+  clientId: string | null;
+  filedClientId: string | null;
 }
 
 export interface Connection {
@@ -33,8 +36,10 @@ export function InboxPanel({
   notice,
   people,
   meId,
+  clients,
 }: {
   people: { id: string; name: string }[];
+  clients: { id: string; name: string }[];
   meId: string;
   configured: boolean;
   connection: Connection | null;
@@ -45,7 +50,7 @@ export function InboxPanel({
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<string | null>(notice);
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<MailItem[] | null>(null);
+  const [results, setResults] = useState<(MailItem & { clientId: string | null })[] | null>(null);
   const [searching, setSearching] = useState(false);
 
   const run = (fn: () => Promise<{ error?: string } | { message: string }>) =>
@@ -71,7 +76,7 @@ export function InboxPanel({
           <h2 className="text-sm font-semibold text-slate-900">Connect your Outlook</h2>
           <p className="mt-0.5 max-w-xl text-xs text-slate-500">
             Docket can read your inbox once a morning and suggest the emails that are waiting on you, so you can add them as tasks in one click. It only
-            reads: it can&apos;t send, change or delete anything. Only you see your suggestions.
+            moves or forwards an email when you click a button (File to a client folder, or forward). It never deletes anything. Only you see your suggestions.
           </p>
           {message && <p className="mt-2 text-xs text-orange-700">{message}</p>}
         </div>
@@ -106,7 +111,7 @@ export function InboxPanel({
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {suggestions.length === 0 && <p className="col-span-full py-2 text-xs text-slate-400">Nothing waiting. Your inbox is checked every weekday morning, or press Check inbox now.</p>}
           {suggestions.map((s) => (
-            <SuggestionCard key={s.id} s={s} run={run} pending={pending} people={people} meId={meId} />
+            <SuggestionCard key={s.id} s={s} run={run} pending={pending} people={people} meId={meId} clients={clients} />
           ))}
         </div>
 
@@ -151,7 +156,7 @@ export function InboxPanel({
         {results && results.length === 0 && <p className="mt-2 text-xs text-slate-400">No emails matched.</p>}
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {results?.map((m) => (
-            <SearchCard key={m.id} m={m} run={run} pending={pending} people={people} meId={meId} onAdded={() => setResults((r) => r?.filter((x) => x.id !== m.id) ?? null)} />
+            <SearchCard key={m.id} m={m} run={run} pending={pending} people={people} meId={meId} clients={clients} onAdded={() => setResults((r) => r?.filter((x) => x.id !== m.id) ?? null)} />
           ))}
         </div>
       </details>
@@ -180,11 +185,13 @@ function SuggestionCard({
   pending,
   people,
   meId,
+  clients,
 }: {
   s: Suggestion;
   run: (fn: () => Promise<{ error?: string }>) => void;
   pending: boolean;
   people: { id: string; name: string }[];
+  clients: { id: string; name: string }[];
   meId: string;
 }) {
   const [text, setText] = useState(s.text);
@@ -226,6 +233,7 @@ function SuggestionCard({
           Dismiss
         </button>
       </div>
+      <FileControl clients={clients} suggested={s.clientId} filed={s.filedClientId} pending={pending} file={(clientId) => run(() => fileToClient({ suggestionId: s.id, clientId }))} />
       {others && (
         <div className="space-y-1.5 text-xs text-slate-600">
           <label className="flex items-center gap-2">
@@ -247,9 +255,11 @@ function SearchCard({
   pending,
   people,
   meId,
+  clients,
   onAdded,
 }: {
-  m: MailItem;
+  m: MailItem & { clientId: string | null };
+  clients: { id: string; name: string }[];
   run: (fn: () => Promise<{ error?: string }>) => void;
   pending: boolean;
   people: { id: string; name: string }[];
@@ -299,6 +309,7 @@ function SearchCard({
           {!others ? "Add as task" : forward ? `Give to ${toName ?? "them"} + forward` : `Give to ${toName ?? "them"}`}
         </button>
       </div>
+      <FileControl clients={clients} suggested={m.clientId} filed={null} pending={pending} file={(clientId) => run(() => fileToClient({ messageId: m.id, fromEmail: m.fromEmail, clientId }))} />
       {others && (
         <div className="space-y-1.5 text-xs text-slate-600">
           <label className="flex items-center gap-2">
@@ -308,6 +319,32 @@ function SearchCard({
           {forward && <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note (optional)" className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs" />}
         </div>
       )}
+    </div>
+  );
+}
+
+/** "File to <client>": moves the email into Inbox > Clients > <client> in your Outlook. Nothing moves until clicked. */
+function FileControl({ clients, suggested, filed, pending, file }: { clients: { id: string; name: string }[]; suggested: string | null; filed: string | null; pending: boolean; file: (clientId: string) => void }) {
+  const [clientId, setClientId] = useState(suggested ?? "");
+  const nameOf = (id: string | null) => clients.find((c) => c.id === id)?.name;
+  if (filed) return <p className="text-xs text-emerald-700">Filed to {nameOf(filed) ?? "client folder"}</p>;
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-2">
+      <select value={clientId} onChange={(e) => setClientId(e.target.value)} className="min-w-0 max-w-[11rem] rounded-md border border-slate-300 px-2 py-1 text-xs" title={suggested ? "Best guess from the sender and subject" : "Pick the client"}>
+        <option value="">File under…</option>
+        {clients.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+      <button
+        disabled={pending || !clientId}
+        onClick={() => file(clientId)}
+        className="rounded-md border border-emerald-700 px-3 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-40"
+      >
+        {clientId ? `📁 File to ${nameOf(clientId) ?? "client"}` : "📁 File"}
+      </button>
     </div>
   );
 }

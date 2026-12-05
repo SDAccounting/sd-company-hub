@@ -10,7 +10,8 @@ export const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "https://sd-company-hu
 export const MS_REDIRECT = `${APP_URL}/api/microsoft/callback`;
 // Mail.Send is only used when someone clicks "forward" on an email in Docket. Existing
 // connections keep working without it; forwarding asks them to reconnect once.
-const SCOPE = "offline_access Mail.Read Mail.Send User.Read";
+// Mail.ReadWrite is used only to move an email into a client folder when someone clicks "File to <client>".
+const SCOPE = "offline_access Mail.ReadWrite Mail.Send User.Read";
 
 function config() {
   const clientId = process.env.MS_CLIENT_ID;
@@ -208,4 +209,45 @@ export async function forwardMail(token: string, messageId: string, toEmail: str
   if (res.status === 403 || res.status === 401) return "NEEDS_RECONNECT";
   if (res.status === 404) return "That email isn't in your mailbox any more (it may have been moved or deleted).";
   return `Outlook said ${res.status}: ${(await res.text()).slice(0, 160)}`;
+}
+
+async function graphJson<T>(token: string, method: string, path: string, body?: unknown): Promise<{ ok: boolean; status: number; json: T | null; text: string }> {
+  const res = await fetch(`https://graph.microsoft.com/v1.0${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+    cache: "no-store",
+  });
+  const text = await res.text();
+  let json: T | null = null;
+  try { json = text ? (JSON.parse(text) as T) : null; } catch { /* not json */ }
+  return { ok: res.ok, status: res.status, json, text };
+}
+
+/** Finds a child folder by name, or creates it. Returns the folder id. */
+async function ensureFolder(token: string, parentPath: string, name: string): Promise<string> {
+  const q = encodeURIComponent(`displayName eq '${name.replace(/'/g, "''")}'`);
+  const found = await graphJson<{ value?: { id: string }[] }>(token, "GET", `${parentPath}/childFolders?$filter=${q}&$select=id`);
+  if (found.status === 401 || found.status === 403) throw new Error("NEEDS_RECONNECT");
+  const id = found.json?.value?.[0]?.id;
+  if (id) return id;
+  const made = await graphJson<{ id?: string }>(token, "POST", `${parentPath}/childFolders`, { displayName: name });
+  if (made.status === 401 || made.status === 403) throw new Error("NEEDS_RECONNECT");
+  if (!made.ok || !made.json?.id) throw new Error(`Outlook couldn't create the folder (${made.status}): ${made.text.slice(0, 120)}`);
+  return made.json.id;
+}
+
+/** The id of Inbox > Clients > <clientName>, created if needed. */
+export async function clientFolderId(token: string, clientName: string): Promise<string> {
+  const clients = await ensureFolder(token, "/me/mailFolders/inbox", "Clients");
+  return ensureFolder(token, `/me/mailFolders/${clients}`, clientName.slice(0, 120));
+}
+
+/** Moves an email to a folder. Returns the new message id and link, or an error message ("NEEDS_RECONNECT" when permission is missing). */
+export async function moveMail(token: string, messageId: string, folderId: string): Promise<{ id?: string; webLink?: string; error?: string }> {
+  const r = await graphJson<{ id?: string; webLink?: string }>(token, "POST", `/me/messages/${encodeURIComponent(messageId)}/move`, { destinationId: folderId });
+  if (r.ok) return { id: r.json?.id, webLink: r.json?.webLink };
+  if (r.status === 401 || r.status === 403) return { error: "NEEDS_RECONNECT" };
+  if (r.status === 404) return { error: "That email isn't in your mailbox any more (it may already have been moved)." };
+  return { error: `Outlook said ${r.status}: ${r.text.slice(0, 160)}` };
 }

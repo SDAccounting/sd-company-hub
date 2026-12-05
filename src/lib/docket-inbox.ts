@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { accessTokenFor, inboxSince, sentSince, type MailItem } from "@/lib/microsoft";
+import { loadClientIndex, suggestClient } from "@/lib/email-client-match";
 
 // The Docket's inbox scan: read what arrived, ask Claude which emails are
 // waiting on the person, and store those as suggestions they can accept.
@@ -85,6 +86,7 @@ export async function scanInbox(staffId: string, force = false): Promise<ScanRes
     let added = 0;
     if (fresh.length > 0) {
       const picks = await triage(fresh);
+      const ix = await loadClientIndex().catch(() => null);
       const rows = picks
         .filter((p) => fresh[p.i] && typeof p.task === "string" && p.task.trim())
         .map((p) => {
@@ -100,6 +102,7 @@ export async function scanInbox(staffId: string, force = false): Promise<ScanRes
             web_link: e.webLink || null,
             suggested_text: p.task.trim().slice(0, 200),
             suggested_bucket: p.bucket === "today" || p.bucket === "future" ? p.bucket : "week",
+            suggested_client_id: ix ? suggestClient(ix, e.fromEmail, e.subject, e.preview) : null,
           };
         });
       if (rows.length > 0) {
