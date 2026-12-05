@@ -30,6 +30,9 @@ export default async function ClientsPage({
     <div>
       <div className="flex items-center justify-between">
         <h1 className="text-lg font-semibold text-slate-900">Clients</h1>
+        <Link href="/clients/missing-sops" className="text-sm text-orange-600 hover:text-orange-700">
+          Clients with no SOP
+        </Link>
       </div>
 
       <form className="mt-4">
