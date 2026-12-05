@@ -2,8 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { acceptSuggestion, addFromSearch, dismissSuggestion, disconnectOutlook, fileToClient, forwardFromSearch, forwardSuggestion, scanNow, searchInbox } from "./inbox-actions";
-import type { MailItem } from "@/lib/microsoft";
+import { acceptSuggestion, addFromSearch, dismissSuggestion, disconnectOutlook, fileEmail, forwardFromSearch, forwardSuggestion, listMyFolders, scanNow, searchInbox, type FileTarget, type FolderGuess } from "./inbox-actions";
+import type { MailItem, OutlookFolder } from "@/lib/microsoft";
 import type { Bucket } from "./actions";
 
 export interface Suggestion {
@@ -16,7 +16,8 @@ export interface Suggestion {
   bucket: Bucket;
   fromEmail: string;
   clientId: string | null;
-  filedClientId: string | null;
+  filedPath: string | null;
+  folder: FolderGuess;
 }
 
 export interface Connection {
@@ -50,7 +51,15 @@ export function InboxPanel({
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<string | null>(notice);
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<(MailItem & { clientId: string | null })[] | null>(null);
+  const [results, setResults] = useState<(MailItem & { clientId: string | null; folder: FolderGuess })[] | null>(null);
+  const [folders, setFolders] = useState<OutlookFolder[] | null>(null);
+  const [folderError, setFolderError] = useState<string | null>(null);
+  const loadFolders = async () => {
+    if (folders) return;
+    const r = await listMyFolders();
+    if (r.error) setFolderError(r.error);
+    else setFolders(r.folders ?? []);
+  };
   const [searching, setSearching] = useState(false);
 
   const run = (fn: () => Promise<{ error?: string } | { message: string }>) =>
@@ -111,7 +120,7 @@ export function InboxPanel({
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {suggestions.length === 0 && <p className="col-span-full py-2 text-xs text-slate-400">Nothing waiting. Your inbox is checked every weekday morning, or press Check inbox now.</p>}
           {suggestions.map((s) => (
-            <SuggestionCard key={s.id} s={s} run={run} pending={pending} people={people} meId={meId} clients={clients} />
+            <SuggestionCard key={s.id} s={s} run={run} pending={pending} people={people} meId={meId} clients={clients} folders={folders} folderError={folderError} loadFolders={loadFolders} />
           ))}
         </div>
 
@@ -156,7 +165,7 @@ export function InboxPanel({
         {results && results.length === 0 && <p className="mt-2 text-xs text-slate-400">No emails matched.</p>}
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {results?.map((m) => (
-            <SearchCard key={m.id} m={m} run={run} pending={pending} people={people} meId={meId} clients={clients} onAdded={() => setResults((r) => r?.filter((x) => x.id !== m.id) ?? null)} />
+            <SearchCard key={m.id} m={m} run={run} pending={pending} people={people} meId={meId} clients={clients} folders={folders} folderError={folderError} loadFolders={loadFolders} onAdded={() => setResults((r) => r?.filter((x) => x.id !== m.id) ?? null)} />
           ))}
         </div>
       </details>
@@ -186,12 +195,18 @@ function SuggestionCard({
   people,
   meId,
   clients,
+  folders,
+  folderError,
+  loadFolders,
 }: {
   s: Suggestion;
   run: (fn: () => Promise<{ error?: string }>) => void;
   pending: boolean;
   people: { id: string; name: string }[];
   clients: { id: string; name: string }[];
+  folders: OutlookFolder[] | null;
+  folderError: string | null;
+  loadFolders: () => Promise<void>;
   meId: string;
 }) {
   const [text, setText] = useState(s.text);
@@ -233,7 +248,7 @@ function SuggestionCard({
           Dismiss
         </button>
       </div>
-      <FileControl clients={clients} suggested={s.clientId} filed={s.filedClientId} pending={pending} file={(clientId) => run(() => fileToClient({ suggestionId: s.id, clientId }))} />
+      <FileControl clients={clients} suggestedClient={s.clientId} suggestedFolder={s.folder} filed={s.filedPath} folders={folders} folderError={folderError} loadFolders={loadFolders} pending={pending} file={(target) => run(() => fileEmail({ suggestionId: s.id, target }))} />
       {others && (
         <div className="space-y-1.5 text-xs text-slate-600">
           <label className="flex items-center gap-2">
@@ -256,10 +271,16 @@ function SearchCard({
   people,
   meId,
   clients,
+  folders,
+  folderError,
+  loadFolders,
   onAdded,
 }: {
-  m: MailItem & { clientId: string | null };
+  m: MailItem & { clientId: string | null; folder: FolderGuess };
   clients: { id: string; name: string }[];
+  folders: OutlookFolder[] | null;
+  folderError: string | null;
+  loadFolders: () => Promise<void>;
   run: (fn: () => Promise<{ error?: string }>) => void;
   pending: boolean;
   people: { id: string; name: string }[];
@@ -309,7 +330,7 @@ function SearchCard({
           {!others ? "Add as task" : forward ? `Give to ${toName ?? "them"} + forward` : `Give to ${toName ?? "them"}`}
         </button>
       </div>
-      <FileControl clients={clients} suggested={m.clientId} filed={null} pending={pending} file={(clientId) => run(() => fileToClient({ messageId: m.id, fromEmail: m.fromEmail, clientId }))} />
+      <FileControl clients={clients} suggestedClient={m.clientId} suggestedFolder={m.folder} filed={null} folders={folders} folderError={folderError} loadFolders={loadFolders} pending={pending} file={(target) => run(() => fileEmail({ messageId: m.id, fromEmail: m.fromEmail, target }))} />
       {others && (
         <div className="space-y-1.5 text-xs text-slate-600">
           <label className="flex items-center gap-2">
@@ -323,28 +344,126 @@ function SearchCard({
   );
 }
 
-/** "File to <client>": moves the email into Inbox > Clients > <client> in your Outlook. Nothing moves until clicked. */
-function FileControl({ clients, suggested, filed, pending, file }: { clients: { id: string; name: string }[]; suggested: string | null; filed: string | null; pending: boolean; file: (clientId: string) => void }) {
-  const [clientId, setClientId] = useState(suggested ?? "");
-  const nameOf = (id: string | null) => clients.find((c) => c.id === id)?.name;
-  if (filed) return <p className="text-xs text-emerald-700">Filed to {nameOf(filed) ?? "client folder"}</p>;
+/**
+ * "File to…": moves the email into a folder in YOUR Outlook. Nothing moves until you click.
+ * Pick the suggestion, search any of your Outlook folders (Leads, client folders, anything),
+ * pick a client's folder, or make a new sub-folder (e.g. a new lead under Leads).
+ */
+function FileControl({
+  clients,
+  suggestedClient,
+  suggestedFolder,
+  filed,
+  folders,
+  folderError,
+  loadFolders,
+  pending,
+  file,
+}: {
+  clients: { id: string; name: string }[];
+  suggestedClient: string | null;
+  suggestedFolder: FolderGuess;
+  filed: string | null;
+  folders: OutlookFolder[] | null;
+  folderError: string | null;
+  loadFolders: () => Promise<void>;
+  pending: boolean;
+  file: (target: FileTarget) => void;
+}) {
+  const clientName = (id: string) => clients.find((c) => c.id === id)?.name ?? "client";
+  const initial: { label: string; target: FileTarget } | null = suggestedFolder
+    ? { label: suggestedFolder.path, target: { kind: "folder", id: suggestedFolder.id, path: suggestedFolder.path } }
+    : suggestedClient
+      ? { label: "Inbox/Clients/" + clientName(suggestedClient), target: { kind: "client", clientId: suggestedClient } }
+      : null;
+  const [choice, setChoice] = useState(initial);
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [parentId, setParentId] = useState("");
+
+  if (filed) return <p className="text-xs text-emerald-700">Filed to {filed}</p>;
+
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = (text: string) => words.every((w) => text.toLowerCase().includes(w));
+  const folderHits = (folders ?? []).filter((f) => hit(f.path)).slice(0, 12);
+  const clientHits = q.trim() ? clients.filter((c) => hit(c.name)).slice(0, 4) : [];
+  const guessParent = (folders ?? []).find((f) => /(^|\/)leads$/i.test(f.path)) ?? (folders ?? []).find((f) => f.path === "Inbox");
+  const parent = (folders ?? []).find((f) => f.id === parentId) ?? guessParent;
+
+  const pick = (label: string, target: FileTarget) => {
+    setChoice({ label, target });
+    setOpen(false);
+    setQ("");
+  };
+
   return (
-    <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-2">
-      <select value={clientId} onChange={(e) => setClientId(e.target.value)} className="min-w-0 max-w-[11rem] rounded-md border border-slate-300 px-2 py-1 text-xs" title={suggested ? "Best guess from the sender and subject" : "Pick the client"}>
-        <option value="">File under…</option>
-        {clients.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.name}
-          </option>
-        ))}
-      </select>
-      <button
-        disabled={pending || !clientId}
-        onClick={() => file(clientId)}
-        className="rounded-md border border-emerald-700 px-3 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-40"
-      >
-        {clientId ? `📁 File to ${nameOf(clientId) ?? "client"}` : "📁 File"}
-      </button>
+    <div className="space-y-1.5 border-t border-slate-200 pt-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          disabled={pending || !choice}
+          onClick={() => choice && file(choice.target)}
+          className="max-w-full truncate rounded-md border border-emerald-700 px-3 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-40"
+          title={choice?.label}
+        >
+          {choice ? "📁 File to " + choice.label.replace(/^Inbox\//, "") : "📁 File to…"}
+        </button>
+        <button
+          onClick={() => {
+            setOpen((o) => !o);
+            void loadFolders();
+          }}
+          className="text-xs text-slate-500 underline hover:text-slate-800"
+        >
+          {open ? "Close" : choice ? "Wrong folder?" : "Choose folder"}
+        </button>
+      </div>
+      {open && (
+        <div className="space-y-2 rounded-lg border border-slate-300 bg-white p-2">
+          <input
+            autoFocus
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Type to search your Outlook folders or clients…"
+            className="w-full rounded-md border border-slate-300 px-2 py-1 text-xs"
+          />
+          {folderError && <p className="text-xs text-red-600">{folderError}</p>}
+          {!folders && !folderError && <p className="text-xs text-slate-400">Loading your folders…</p>}
+          <div className="max-h-48 space-y-0.5 overflow-y-auto">
+            {folderHits.map((f) => (
+              <button key={f.id} onClick={() => pick(f.path, { kind: "folder", id: f.id, path: f.path })} className="block w-full truncate rounded px-2 py-1 text-left text-xs hover:bg-emerald-50" title={f.path}>
+                📁 {f.path}
+              </button>
+            ))}
+            {clientHits.map((c) => (
+              <button key={c.id} onClick={() => pick("Inbox/Clients/" + c.name, { kind: "client", clientId: c.id })} className="block w-full truncate rounded px-2 py-1 text-left text-xs hover:bg-emerald-50">
+                👤 Client folder: {c.name}
+              </button>
+            ))}
+            {folders && folderHits.length === 0 && clientHits.length === 0 && <p className="px-2 py-1 text-xs text-slate-400">No folder matches.</p>}
+          </div>
+          {q.trim() && folders && (
+            <div className="space-y-1 border-t border-slate-200 pt-2 text-xs text-slate-600">
+              <p>
+                Or make a new folder <span className="font-semibold">&ldquo;{q.trim()}&rdquo;</span> inside:
+              </p>
+              <select value={parent?.id ?? ""} onChange={(e) => setParentId(e.target.value)} className="w-full rounded-md border border-slate-300 px-2 py-1 text-xs">
+                {folders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.path}
+                  </option>
+                ))}
+              </select>
+              <button
+                disabled={!parent}
+                onClick={() => parent && pick(parent.path + "/" + q.trim(), { kind: "new", parentId: parent.id, parentPath: parent.path, name: q.trim() })}
+                className="rounded-md border border-slate-400 px-2 py-1 text-xs font-semibold hover:bg-slate-50 disabled:opacity-40"
+              >
+                ＋ Use new folder
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

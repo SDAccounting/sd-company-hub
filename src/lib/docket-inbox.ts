@@ -87,6 +87,8 @@ export async function scanInbox(staffId: string, force = false): Promise<ScanRes
     if (fresh.length > 0) {
       const picks = await triage(fresh);
       const ix = await loadClientIndex().catch(() => null);
+      const { data: mem } = await db.from("docket_sender_folders").select("sender, folder_id, folder_path").eq("staff_id", staffId).returns<{ sender: string; folder_id: string; folder_path: string }[]>();
+      const folderOf = new Map((mem ?? []).map((m) => [m.sender, m]));
       const rows = picks
         .filter((p) => fresh[p.i] && typeof p.task === "string" && p.task.trim())
         .map((p) => {
@@ -103,6 +105,8 @@ export async function scanInbox(staffId: string, force = false): Promise<ScanRes
             suggested_text: p.task.trim().slice(0, 200),
             suggested_bucket: p.bucket === "today" || p.bucket === "future" ? p.bucket : "week",
             suggested_client_id: ix ? suggestClient(ix, e.fromEmail, e.subject, e.preview) : null,
+            suggested_folder_id: folderOf.get(e.fromEmail.toLowerCase())?.folder_id ?? null,
+            suggested_folder_path: folderOf.get(e.fromEmail.toLowerCase())?.folder_path ?? null,
           };
         });
       if (rows.length > 0) {

@@ -82,10 +82,10 @@ export default async function DocketPage({ searchParams }: { searchParams: Promi
         .maybeSingle<{ ms_email: string | null; last_scan_at: string | null; last_error: string | null }>(),
       supabase
         .from("docket_suggestions")
-        .select("id, from_name, from_email, subject, received_at, web_link, suggested_text, suggested_bucket, suggested_client_id, filed_client_id")
+        .select("id, from_name, from_email, subject, received_at, web_link, suggested_text, suggested_bucket, suggested_client_id, filed_client_id, suggested_folder_id, suggested_folder_path, filed_folder_path")
         .eq("status", "pending")
         .order("received_at", { ascending: false })
-        .returns<{ id: string; from_name: string | null; from_email: string | null; subject: string | null; received_at: string | null; web_link: string | null; suggested_text: string; suggested_bucket: "today" | "week" | "future"; suggested_client_id: string | null; filed_client_id: string | null }[]>(),
+        .returns<{ id: string; from_name: string | null; from_email: string | null; subject: string | null; received_at: string | null; web_link: string | null; suggested_text: string; suggested_bucket: "today" | "week" | "future"; suggested_client_id: string | null; filed_client_id: string | null; suggested_folder_id: string | null; suggested_folder_path: string | null; filed_folder_path: string | null }[]>(),
       supabase.from("clients").select("id, display_name").eq("status", "active").order("display_name").returns<{ id: string; display_name: string }[]>(),
     ]);
     inbox = (
@@ -102,7 +102,8 @@ export default async function DocketPage({ searchParams }: { searchParams: Promi
           bucket: s.suggested_bucket,
           fromEmail: s.from_email ?? "",
           clientId: s.suggested_client_id,
-          filedClientId: s.filed_client_id,
+          filedPath: s.filed_folder_path ?? (s.filed_client_id ? "client folder" : null),
+          folder: s.suggested_folder_id && s.suggested_folder_path ? { id: s.suggested_folder_id, path: s.suggested_folder_path } : null,
         }))}
         clients={(clientRows ?? []).map((c) => ({ id: c.id, name: c.display_name }))}
         people={people}

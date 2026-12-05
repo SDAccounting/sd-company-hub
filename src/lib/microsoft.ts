@@ -225,7 +225,7 @@ async function graphJson<T>(token: string, method: string, path: string, body?: 
 }
 
 /** Finds a child folder by name, or creates it. Returns the folder id. */
-async function ensureFolder(token: string, parentPath: string, name: string): Promise<string> {
+export async function ensureFolder(token: string, parentPath: string, name: string): Promise<string> {
   const q = encodeURIComponent(`displayName eq '${name.replace(/'/g, "''")}'`);
   const found = await graphJson<{ value?: { id: string }[] }>(token, "GET", `${parentPath}/childFolders?$filter=${q}&$select=id`);
   if (found.status === 401 || found.status === 403) throw new Error("NEEDS_RECONNECT");
@@ -250,4 +250,32 @@ export async function moveMail(token: string, messageId: string, folderId: strin
   if (r.status === 401 || r.status === 403) return { error: "NEEDS_RECONNECT" };
   if (r.status === 404) return { error: "That email isn't in your mailbox any more (it may already have been moved)." };
   return { error: `Outlook said ${r.status}: ${r.text.slice(0, 160)}` };
+}
+
+export interface OutlookFolder { id: string; path: string }
+
+interface GraphFolder { id: string; displayName: string; childFolderCount?: number }
+
+/** Every mail folder in the person's mailbox as "Inbox/Leads/Acme" paths (system folders like Junk and Sent left out). */
+export async function listFolders(token: string): Promise<OutlookFolder[]> {
+  const SKIP = new Set(["Deleted Items", "Junk Email", "Sent Items", "Drafts", "Outbox", "Conversation History", "RSS Feeds", "Sync Issues", "Scheduled", "Clutter"]);
+  const get = async (path: string) => {
+    const r = await graphJson<{ value?: GraphFolder[] }>(token, "GET", `${path}?$top=100&$select=id,displayName,childFolderCount`);
+    if (r.status === 401 || r.status === 403) throw new Error("NEEDS_RECONNECT");
+    return r.json?.value ?? [];
+  };
+  const out: OutlookFolder[] = [];
+  let level = (await get("/me/mailFolders")).filter((f) => !SKIP.has(f.displayName)).map((f) => ({ f, path: f.displayName }));
+  for (let depth = 0; depth < 5 && level.length && out.length < 1500; depth++) {
+    for (const x of level) out.push({ id: x.f.id, path: x.path });
+    const parents = level.filter((x) => (x.f.childFolderCount ?? 0) > 0);
+    const kids = await Promise.all(parents.map(async (x) => (await get(`/me/mailFolders/${x.f.id}/childFolders`)).map((f) => ({ f, path: `${x.path}/${f.displayName}` }))));
+    level = kids.flat();
+  }
+  return out.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/** Makes (or finds) a sub-folder under any folder; returns its id. */
+export async function createSubfolder(token: string, parentId: string, name: string): Promise<string> {
+  return ensureFolder(token, `/me/mailFolders/${parentId}`, name.trim().slice(0, 120));
 }
