@@ -171,11 +171,11 @@ export async function inboxSince(token: string, sinceIso: string, top = 60): Pro
   return rows.map(toItem);
 }
 
-/** Free-text search across the mailbox. */
-export async function searchMail(token: string, query: string, top = 8): Promise<MailItem[]> {
-  const q = encodeURIComponent(`"${query.replace(/"/g, " ")}"`);
-  const rows = await graph(token, `/me/messages?$search=${q}&$top=${top}&$select=${SELECT}`);
-  return rows.map(toItem);
+/** Free-text search of everything still in the Inbox folder, any age, newest first. */
+export async function searchMail(token: string, query: string, top = 100): Promise<MailItem[]> {
+  const q = encodeURIComponent(`"${query.replace(/["\]/g, " ").trim()}"`);
+  const rows = await graph(token, `/me/mailFolders/inbox/messages?$search=${q}&$top=${top}&$select=${SELECT}`);
+  return rows.map(toItem).sort((x, y) => y.receivedAt.localeCompare(x.receivedAt));
 }
 
 /**

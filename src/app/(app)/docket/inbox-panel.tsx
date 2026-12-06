@@ -143,7 +143,7 @@ export function InboxPanel({
 
       <details className="rounded-xl border border-slate-200 bg-white p-4">
         <summary className="cursor-pointer text-sm font-semibold text-slate-900">
-          Search your inbox <span className="text-xs font-normal text-slate-400">to pull in an email the daily check skipped</span>
+          Search your inbox <span className="text-xs font-normal text-slate-400">anything still in your Inbox, however old</span>
         </summary>
         <div className="mt-3 flex gap-2">
           <input
@@ -162,7 +162,8 @@ export function InboxPanel({
           />
           <span className="self-center text-xs text-slate-400">{searching ? "Searching…" : ""}</span>
         </div>
-        {results && results.length === 0 && <p className="mt-2 text-xs text-slate-400">No emails matched.</p>}
+        {results && results.length === 0 && <p className="mt-2 text-xs text-slate-400">No emails in your Inbox matched.</p>}
+        {results && results.length > 0 && <p className="mt-2 text-xs text-slate-400">{results.length >= 100 ? "Showing the 100 newest matches. Add more words to narrow it." : `${results.length} match${results.length === 1 ? "" : "es"} in your Inbox, newest first.`}</p>}
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {results?.map((m) => (
             <SearchCard key={m.id} m={m} run={run} pending={pending} people={people} meId={meId} clients={clients} folders={folders} folderError={folderError} loadFolders={loadFolders} onAdded={() => setResults((r) => r?.filter((x) => x.id !== m.id) ?? null)} />
