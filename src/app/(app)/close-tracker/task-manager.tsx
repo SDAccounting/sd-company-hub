@@ -36,7 +36,7 @@ const inputCls = "rounded-md border border-slate-300 bg-white px-2 py-1.5 text-s
 const btnCls =
   "rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50";
 
-function TaskForm({
+export function TaskForm({
   scope,
   initial,
   schedulable,
@@ -244,6 +244,18 @@ function TaskForm({
         </button>
       </div>
     </div>
+  );
+}
+
+/** "+ Add task" for a single month's live checklist. */
+export function AddTaskInline({ scope, people }: { scope: TaskScope; people: { id: string; name: string }[] }) {
+  const [adding, setAdding] = useState(false);
+  return adding ? (
+    <TaskForm scope={scope} schedulable={false} people={people} onDone={() => setAdding(false)} />
+  ) : (
+    <button type="button" className={btnCls} onClick={() => setAdding(true)}>
+      + Add task to this month
+    </button>
   );
 }
 

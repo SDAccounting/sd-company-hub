@@ -6,7 +6,7 @@ import type { Client, ClientClose, CloseChecklistItem, Staff } from "@/lib/types
 import { StartCloseButton } from "../start-close-button";
 import { ChecklistItemRow } from "./checklist-item-row";
 import { AssignmentSelect } from "./assignment-select";
-import { TaskManager, type EditableTask } from "../task-manager";
+import { AddTaskInline } from "../task-manager";
 import { ClientTimesheet } from "../../clients/[id]/client-timesheet";
 
 export const dynamic = "force-dynamic";
@@ -135,6 +135,8 @@ export default async function ClientClosePage({
             </div>
           </div>
 
+          <AddTaskInline scope={{ kind: "close", closeId: close.id, clientId: client.id }} people={(staffList ?? []).map((s) => ({ id: s.id, name: s.full_name }))} />
+
           {phases.map((phase) => (
             <div key={phase} className="rounded-xl border border-slate-200 bg-white p-5">
               <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400">{phase}</h2>
@@ -149,41 +151,13 @@ export default async function ClientClosePage({
                       clientId={client.id}
                       context={`${client.display_name}, ${monthLabel} close`}
                       assignee={assigneeOf(item)}
+                      people={(staffList ?? []).map((s) => ({ id: s.id, name: s.full_name }))}
                       emails={(mailRows ?? []).filter((m) => m.item_id === item.id).map((m) => ({ id: m.id, subject: m.subject ?? "(no subject)", fromName: m.from_name ?? "", webLink: m.web_link }))}
                     />
                   ))}
               </ul>
             </div>
           ))}
-
-          <details className="rounded-xl border border-slate-200 bg-white p-5">
-            <summary className="cursor-pointer text-sm font-medium text-slate-700">
-              Edit this month&apos;s checklist (add, rename or delete tasks for {monthLabel} only)
-            </summary>
-            <div className="mt-4">
-              <TaskManager
-                scope={{ kind: "close", closeId: close.id, clientId: client.id }}
-                tasks={(items ?? []).map<EditableTask>((i) => ({
-                  id: i.id,
-                  phase: i.phase,
-                  title: i.title,
-                  frequency: "monthly",
-                  only_months: null,
-                  anchor_date: null,
-                  once_month: null,
-                  role: i.role,
-                  due_basis: null,
-                  due_offset_days: 0,
-                  assignee_staff_id: i.assignee_staff_id,
-                  due_date: i.due_date,
-                  how_to: i.how_to,
-                  claude_skill: i.claude_skill,
-                }))}
-                schedulable={false}
-                people={(staffList ?? []).map((s) => ({ id: s.id, name: s.full_name }))}
-              />
-            </div>
-          </details>
         </>
       )}
     </div>

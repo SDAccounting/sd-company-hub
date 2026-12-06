@@ -1,7 +1,9 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { toggleChecklistItem } from "../actions";
+import { deleteTask } from "../edit-actions";
+import { TaskForm, type EditableTask } from "../task-manager";
 import { claudeSkillLink } from "@/lib/close-schedule";
 import type { CloseChecklistItem } from "@/lib/types";
 
@@ -22,7 +24,9 @@ export function ChecklistItemRow({
   context,
   assignee,
   emails = [],
+  people = [],
 }: {
+  people?: { id: string; name: string }[];
   assignee?: string | null;
   emails?: { id: string; subject: string; fromName: string; webLink: string | null }[];
   item: CloseChecklistItem;
@@ -31,7 +35,33 @@ export function ChecklistItemRow({
   context?: string;
 }) {
   const [pending, startTransition] = useTransition();
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const due = dueLabel(item.due_date, item.is_done);
+
+  if (editing) {
+    const task: EditableTask = {
+      id: item.id,
+      phase: item.phase,
+      title: item.title,
+      frequency: "monthly",
+      only_months: null,
+      anchor_date: null,
+      once_month: null,
+      role: item.role,
+      due_basis: null,
+      due_offset_days: 0,
+      assignee_staff_id: item.assignee_staff_id,
+      due_date: item.due_date,
+      how_to: item.how_to,
+      claude_skill: item.claude_skill,
+    };
+    return (
+      <li className="py-2.5">
+        <TaskForm scope={{ kind: "close", closeId, clientId }} initial={task} schedulable={false} people={people} onDone={() => setEditing(false)} />
+      </li>
+    );
+  }
 
   return (
     <li className="flex items-start gap-3 py-2.5">
@@ -58,8 +88,26 @@ export function ChecklistItemRow({
             {due && (
               <span className={due.overdue ? "font-medium text-red-600" : "text-slate-400"}>Due {due.text}</span>
             )}
+            <button type="button" onClick={() => setEditing(true)} className="text-slate-400 hover:text-slate-800" title="Change this task for this month only">
+              Edit
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => {
+                if (!confirm('Delete "' + item.title + '" from this month?')) return;
+                startTransition(async () => {
+                  const r = await deleteTask({ kind: "close", closeId, clientId }, item.id);
+                  if (r.error) setError(r.error);
+                });
+              }}
+              className="text-slate-400 hover:text-red-600"
+            >
+              Delete
+            </button>
           </span>
         </div>
+        {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
         {emails.length > 0 && (
           <p className="mt-1 flex flex-wrap gap-x-3 text-xs">
             {emails.map((e) =>
