@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { closeMonthDate } from "@/lib/close-tracker";
-import { defaultDueBasis, dueDate, expandForMonth, type DueBasis, type Frequency, type TaskRole } from "@/lib/close-schedule";
+import { basisForPhase, loadCategories } from "@/lib/close-categories";
+import { dueDate, expandForMonth, type DueBasis, type Frequency, type TaskRole } from "@/lib/close-schedule";
 import type { CloseStatus } from "@/lib/types";
 
 type ScheduleCols = {
@@ -46,6 +47,7 @@ type TaskRow = {
 export async function startClose(clientId: string) {
   const supabase = await createClient();
   const monthDate = closeMonthDate();
+  const cats = await loadCategories(supabase);
 
   const { data: client } = await supabase
     .from("clients")
@@ -83,7 +85,7 @@ export async function startClose(clientId: string) {
   const newItems: NewItem[] = [];
 
   const dueFor = (phase: string, basis: DueBasis | null, offset: number, stmtDay?: number | null, catDay?: number | null, closeDay?: number | null) => {
-    const b = basis ?? defaultDueBasis(phase);
+    const b = basis ?? basisForPhase(phase, cats);
     const day = b === "statement" ? (stmtDay ?? clientCategorize) : b === "categorize" ? (catDay ?? clientCategorize) : (closeDay ?? clientClose);
     return dueDate(monthDate, b, day, offset);
   };

@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { CLOSE_PHASES, type DueBasis, type Frequency, type TaskRole } from "@/lib/close-schedule";
+import { loadCategories } from "@/lib/close-categories";
+import { type DueBasis, type Frequency, type TaskRole } from "@/lib/close-schedule";
 
 export type TaskScope =
   | { kind: "template" }
@@ -89,7 +90,7 @@ export async function saveTask(scope: TaskScope, id: string | null, input: TaskI
       .eq(ownerCol, ownerVal)
       .order("sort_order", { ascending: false })
       .limit(1);
-    const fallback = CLOSE_PHASES.find((p) => p.name === input.phase)?.start ?? 900;
+    const fallback = (await loadCategories(supabase)).find((c) => c.name === input.phase)?.sort_start ?? 900;
     sortOrder = rows && rows.length > 0 ? rows[0].sort_order + 10 : fallback;
   }
 

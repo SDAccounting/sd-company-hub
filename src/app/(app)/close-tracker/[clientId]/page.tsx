@@ -7,6 +7,7 @@ import { StartCloseButton } from "../start-close-button";
 import { ChecklistItemRow } from "./checklist-item-row";
 import { AssignmentSelect } from "./assignment-select";
 import { AddTaskInline } from "../task-manager";
+import { loadCategories, orderPhases } from "@/lib/close-categories";
 import { ClientTimesheet } from "../../clients/[id]/client-timesheet";
 
 export const dynamic = "force-dynamic";
@@ -64,7 +65,7 @@ export default async function ClientClosePage({
   const nameById = new Map((staffList ?? []).map((s) => [s.id, s.full_name]));
   const assigneeOf = (i: CloseChecklistItem) =>
     nameById.get(i.assignee_staff_id ?? (i.role === "preparer" ? close?.preparer_staff_id : close?.reviewer_staff_id) ?? "") ?? null;
-  const phases = Array.from(new Set((items ?? []).map((i) => i.phase)));
+  const phases = orderPhases((items ?? []).map((i) => i.phase), await loadCategories(supabase));
   const mailto = buildStatementRequestMailto(client, monthLabel);
 
   return (

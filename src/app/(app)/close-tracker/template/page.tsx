@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { staffPeople } from "@/lib/close-people";
 import { TaskManager, type EditableTask } from "../task-manager";
+import { CategoryManager } from "../category-manager";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,7 @@ export default async function TemplatePage() {
           started keep their own copy. Each client&apos;s account reconciliations and its own extra tasks are added on top.
         </p>
       </div>
+      <CategoryManager />
       <TaskManager scope={{ kind: "template" }} tasks={items ?? []} schedulable people={await staffPeople(supabase)} />
     </div>
   );

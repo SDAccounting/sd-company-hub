@@ -2,12 +2,12 @@
 
 import { useState, useTransition } from "react";
 import { deleteTask, saveTask, type TaskScope } from "./edit-actions";
+import { useCategories } from "./categories-context";
+import { basisForPhase } from "@/lib/close-categories";
 import {
-  CLOSE_PHASES,
   DUE_BASIS_LABEL,
   FREQUENCIES,
   MONTH_NAMES,
-  defaultDueBasis,
   describeSchedule,
   type DueBasis,
   type Frequency,
@@ -49,6 +49,7 @@ export function TaskForm({
   people: { id: string; name: string }[];
   onDone: () => void;
 }) {
+  const cats = useCategories();
   const [phase, setPhase] = useState(initial?.phase ?? "Additional Items");
   const [title, setTitle] = useState(initial?.title ?? "");
   const [frequency, setFrequency] = useState<Frequency>(initial?.frequency ?? "monthly");
@@ -105,8 +106,8 @@ export function TaskForm({
           autoFocus
         />
         <select value={phase} onChange={(e) => setPhase(e.target.value)} className={inputCls}>
-          {CLOSE_PHASES.map((p) => (
-            <option key={p.name}>{p.name}</option>
+          {[...cats.map((c) => c.name), ...(initial && !cats.some((c) => c.name === initial.phase) ? [initial.phase] : [])].map((name) => (
+            <option key={name}>{name}</option>
           ))}
         </select>
       </div>
@@ -190,7 +191,7 @@ export function TaskForm({
           <>
             <label className="text-xs text-slate-500">Due</label>
             <select value={dueBasis} onChange={(e) => setDueBasis(e.target.value as DueBasis | "")} className={inputCls}>
-              <option value="">Usual for this phase ({DUE_BASIS_LABEL[defaultDueBasis(phase)]})</option>
+              <option value="">Usual for this phase ({DUE_BASIS_LABEL[basisForPhase(phase, cats)]})</option>
               {(Object.keys(DUE_BASIS_LABEL) as DueBasis[]).map((b) => (
                 <option key={b} value={b}>
                   {DUE_BASIS_LABEL[b]}
@@ -320,7 +321,7 @@ export function TaskManager({
   people?: { id: string; name: string }[];
 }) {
   const [adding, setAdding] = useState(false);
-  const known = CLOSE_PHASES.map((p) => p.name);
+  const known = useCategories().map((c) => c.name);
   const phases = [...known, ...Array.from(new Set(tasks.map((t) => t.phase))).filter((n) => !known.includes(n))].filter(
     (name) => tasks.some((t) => t.phase === name),
   );

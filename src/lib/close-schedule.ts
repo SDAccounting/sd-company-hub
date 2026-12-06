@@ -16,8 +16,9 @@ export const CLOSE_PHASES: { name: string; start: number }[] = [
   { name: "Intake", start: 30 },
   { name: "Pre-Close", start: 110 },
   { name: "Transaction Review", start: 210 },
-  { name: "Payee/Entity Review", start: 310 },
   { name: "Account Reconciliation", start: 490 },
+  { name: "Payroll", start: 900 },
+  { name: "Tax & Filings", start: 900 },
   { name: "Final Review", start: 650 },
   { name: "Wrap-up", start: 710 },
   { name: "Additional Items", start: 900 },
@@ -93,7 +94,7 @@ export const DUE_BASIS_LABEL: Record<DueBasis, string> = {
 /** Which date a task hangs off when none is chosen. */
 export function defaultDueBasis(phase: string): DueBasis {
   if (phase === "Intake") return "statement";
-  if (phase === "Pre-Close" || phase === "Transaction Review" || phase === "Payee/Entity Review") return "categorize";
+  if (phase === "Pre-Close" || phase === "Transaction Review") return "categorize";
   return "close";
 }
 
