@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { acceptSuggestion, addFromSearch, dismissSuggestion, disconnectOutlook, fileEmail, forwardFromSearch, forwardSuggestion, listMyFolders, scanNow, searchInbox, type FileTarget, type FolderGuess } from "./inbox-actions";
+import { acceptSuggestion, addFromSearch, dismissSuggestion, disconnectOutlook, attachEmailToTask, fileEmail, forwardFromSearch, listCloseTasks, forwardSuggestion, listMyFolders, scanNow, searchInbox, type CloseTaskOption, type FileTarget, type FolderGuess } from "./inbox-actions";
 import type { MailItem, OutlookFolder } from "@/lib/microsoft";
 import type { Bucket } from "./actions";
 
@@ -249,6 +249,7 @@ function SuggestionCard({
         </button>
       </div>
       <FileControl clients={clients} suggestedClient={s.clientId} suggestedFolder={s.folder} filed={s.filedPath} folders={folders} folderError={folderError} loadFolders={loadFolders} pending={pending} file={(target) => run(() => fileEmail({ suggestionId: s.id, target }))} />
+      <AttachControl clients={clients} suggestedClient={s.clientId} pending={pending} attach={(itemId, alsoFile) => run(() => attachEmailToTask({ suggestionId: s.id, itemId, alsoFile }))} />
       {others && (
         <div className="space-y-1.5 text-xs text-slate-600">
           <label className="flex items-center gap-2">
@@ -331,6 +332,7 @@ function SearchCard({
         </button>
       </div>
       <FileControl clients={clients} suggestedClient={m.clientId} suggestedFolder={m.folder} filed={null} folders={folders} folderError={folderError} loadFolders={loadFolders} pending={pending} file={(target) => run(() => fileEmail({ messageId: m.id, fromEmail: m.fromEmail, target }))} />
+      <AttachControl clients={clients} suggestedClient={m.clientId} pending={pending} attach={(itemId, alsoFile) => run(() => attachEmailToTask({ email: { messageId: m.id, subject: m.subject, fromName: m.fromName, fromEmail: m.fromEmail, webLink: m.webLink, receivedAt: m.receivedAt }, itemId, alsoFile }))} />
       {others && (
         <div className="space-y-1.5 text-xs text-slate-600">
           <label className="flex items-center gap-2">
@@ -462,6 +464,97 @@ function FileControl({
               </button>
             </div>
           )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "Attach to a month-end close task": pick the client, then one of its open close tasks. */
+function AttachControl({ clients, suggestedClient, pending, attach }: { clients: { id: string; name: string }[]; suggestedClient: string | null; pending: boolean; attach: (itemId: string, alsoFile: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  const [clientId, setClientId] = useState(suggestedClient ?? "");
+  const [items, setItems] = useState<CloseTaskOption[] | null>(null);
+  const [monthLabel, setMonthLabel] = useState("");
+  const [itemId, setItemId] = useState("");
+  const [alsoFile, setAlsoFile] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = async (id: string) => {
+    setItems(null);
+    setItemId("");
+    setErr(null);
+    if (!id) return;
+    const r = await listCloseTasks(id);
+    if (r.error) setErr(r.error);
+    else {
+      setItems(r.items ?? []);
+      setMonthLabel(r.monthLabel ?? "");
+    }
+  };
+  const phases = [...new Set((items ?? []).map((i) => i.phase))];
+
+  return (
+    <div className="space-y-1.5 border-t border-slate-200 pt-2">
+      <button
+        onClick={() => {
+          const next = !open;
+          setOpen(next);
+          if (next && clientId && !items) void load(clientId);
+        }}
+        className="text-xs font-medium text-slate-600 underline hover:text-slate-900"
+      >
+        {open ? "Close" : "📎 Attach to a month-end close task"}
+      </button>
+      {open && (
+        <div className="space-y-1.5 rounded-lg border border-slate-300 bg-white p-2 text-xs">
+          <select
+            value={clientId}
+            onChange={(e) => {
+              setClientId(e.target.value);
+              void load(e.target.value);
+            }}
+            className="w-full rounded-md border border-slate-300 px-2 py-1 text-xs"
+          >
+            <option value="">Which client?</option>
+            {clients.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          {err && <p className="text-red-600">{err}</p>}
+          {clientId && items && items.length === 0 && <p className="text-slate-500">No open close tasks for {monthLabel}. Start the close on the Close Tracker first.</p>}
+          {items && items.length > 0 && (
+            <select value={itemId} onChange={(e) => setItemId(e.target.value)} className="w-full rounded-md border border-slate-300 px-2 py-1 text-xs">
+              <option value="">Which task? ({monthLabel} close)</option>
+              {phases.map((ph) => (
+                <optgroup key={ph} label={ph}>
+                  {items
+                    .filter((i) => i.phase === ph)
+                    .map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.title}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+            </select>
+          )}
+          <label className="flex items-center gap-2 text-slate-600">
+            <input type="checkbox" checked={alsoFile} onChange={(e) => setAlsoFile(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-700" />
+            Also file the email to the client&apos;s Outlook folder
+          </label>
+          <button
+            disabled={pending || !itemId}
+            onClick={() => {
+              attach(itemId, alsoFile);
+              setOpen(false);
+            }}
+            className="rounded-md border border-emerald-700 px-3 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-40"
+          >
+            📎 Attach
+          </button>
         </div>
       )}
     </div>

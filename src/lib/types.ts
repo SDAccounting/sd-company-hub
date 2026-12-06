@@ -158,6 +158,7 @@ export interface CloseChecklistItem {
   is_done: boolean;
   role: "preparer" | "reviewer";
   due_date: string | null;
+  assignee_staff_id: string | null;
   how_to: string | null;
   claude_skill: string | null;
   done_by: string | null;

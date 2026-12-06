@@ -21,6 +21,7 @@ type NewItem = {
   due_date: string | null;
   how_to: string | null;
   claude_skill: string | null;
+  assignee_staff_id?: string | null;
 };
 
 type TaskRow = {
@@ -31,6 +32,8 @@ type TaskRow = {
   role: TaskRole;
   due_basis: DueBasis | null;
   due_offset_days: number;
+  due_day: number | null;
+  assignee_staff_id: string | null;
   how_to: string | null;
   claude_skill: string | null;
 } & ScheduleCols;
@@ -93,9 +96,10 @@ export async function startClose(clientId: string) {
         title,
         sort_order: row.sort_order + i,
         role: row.role,
-        due_date: dueFor(row.phase, row.due_basis, row.due_offset_days),
+        due_date: row.due_basis === "fixed_day" && row.due_day ? dueDate(monthDate, "fixed_day", row.due_day, 0) : dueFor(row.phase, row.due_basis, row.due_offset_days),
         how_to: row.how_to,
         claude_skill: row.claude_skill,
+        assignee_staff_id: row.assignee_staff_id,
       }),
     );
     return titles.length;
@@ -122,7 +126,7 @@ export async function startClose(clientId: string) {
   if (templateId) {
     const { data: templateItems } = await supabase
       .from("close_checklist_template_items")
-      .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, how_to, claude_skill")
+      .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, due_day, assignee_staff_id, how_to, claude_skill")
       .eq("template_id", templateId)
       .order("sort_order")
       .returns<TaskRow[]>();
@@ -201,7 +205,7 @@ export async function startClose(clientId: string) {
   const spentOneOffIds: string[] = [];
   const { data: extras } = await supabase
     .from("client_close_extra_tasks")
-    .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, how_to, claude_skill")
+    .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, due_day, assignee_staff_id, how_to, claude_skill")
     .eq("client_id", clientId)
     .eq("active", true)
     .returns<TaskRow[]>();
@@ -264,6 +268,7 @@ export async function toggleChecklistItem(itemId: string, closeId: string, clien
 
   revalidatePath("/close-tracker");
   revalidatePath(`/close-tracker/${clientId}`);
+  revalidatePath("/docket");
 }
 
 export async function setCloseAssignment(

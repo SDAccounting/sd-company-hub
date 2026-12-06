@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { staffPeople } from "@/lib/close-people";
 import { TaskManager, type EditableTask } from "../../task-manager";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ export default async function ClientTasksPage({ params }: { params: Promise<{ cl
 
   const { data: tasks } = await supabase
     .from("client_close_extra_tasks")
-    .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, how_to, claude_skill")
+    .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, due_day, assignee_staff_id, how_to, claude_skill")
     .eq("client_id", clientId)
     .eq("active", true)
     .order("sort_order")
@@ -32,7 +33,7 @@ export default async function ClientTasksPage({ params }: { params: Promise<{ cl
           edit it on the close page.
         </p>
       </div>
-      <TaskManager scope={{ kind: "extra", clientId }} tasks={tasks ?? []} schedulable />
+      <TaskManager scope={{ kind: "extra", clientId }} tasks={tasks ?? []} schedulable people={await staffPeople(supabase)} />
     </div>
   );
 }

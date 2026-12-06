@@ -46,3 +46,5 @@ scripts/.cleanup-cutover.json
 # Temporary export of the old Docket artifacts (client names and emails): never commit
 .docket-export/
 .close-proposals/
+
+.etransfer/

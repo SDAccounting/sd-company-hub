@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { staffPeople } from "@/lib/close-people";
 import { TaskManager, type EditableTask } from "../task-manager";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +15,7 @@ export default async function TemplatePage() {
   const { data: items } = template
     ? await supabase
         .from("close_checklist_template_items")
-        .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, how_to, claude_skill")
+        .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, due_day, assignee_staff_id, how_to, claude_skill")
         .eq("template_id", template.id)
         .order("sort_order")
         .returns<EditableTask[]>()
@@ -32,7 +33,7 @@ export default async function TemplatePage() {
           started keep their own copy. Each client&apos;s account reconciliations and its own extra tasks are added on top.
         </p>
       </div>
-      <TaskManager scope={{ kind: "template" }} tasks={items ?? []} schedulable />
+      <TaskManager scope={{ kind: "template" }} tasks={items ?? []} schedulable people={await staffPeople(supabase)} />
     </div>
   );
 }

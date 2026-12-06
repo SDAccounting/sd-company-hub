@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStaffAccess } from "@/lib/access";
 import { accessTokenFor, clientFolderId, createSubfolder, forwardMail, listFolders, moveMail, searchMail, type MailItem, type OutlookFolder } from "@/lib/microsoft";
+import { closeMonthDate, formatMonthLabel } from "@/lib/close-tracker";
 import { learnSender, loadClientIndex, suggestClient } from "@/lib/email-client-match";
 import { scanInbox } from "@/lib/docket-inbox";
 import type { Bucket } from "./actions";
@@ -224,7 +225,7 @@ export type FileTarget =
  * client's folder (Inbox/Clients/<client>), or a new sub-folder. Remembers where each sender goes.
  * suggestionId is set when the email came from the daily scan.
  */
-export async function fileEmail(opts: { messageId?: string; fromEmail?: string; suggestionId?: string; target: FileTarget }): Promise<{ error?: string; message?: string }> {
+export async function fileEmail(opts: { messageId?: string; fromEmail?: string; suggestionId?: string; target: FileTarget }): Promise<{ error?: string; message?: string; webLink?: string }> {
   const staff = await me();
   if (!staff) return { error: "Not signed in." };
   const supabase = await createClient();
@@ -295,9 +296,99 @@ export async function fileEmail(opts: { messageId?: string; fromEmail?: string; 
         .eq("staff_id", staff.id);
     }
     revalidatePath("/docket");
-    return { message: "Filed to " + path + "." };
+    return { message: "Filed to " + path + ".", webLink: moved.webLink };
   } catch (e) {
     const m = e instanceof Error ? e.message : "Couldn't file the email.";
     return { error: m === "NEEDS_RECONNECT" ? RECONNECT_FILE : m };
   }
+}
+
+export interface CloseTaskOption {
+  id: string;
+  title: string;
+  phase: string;
+  dueDate: string | null;
+  role: string;
+}
+
+/** A client's open tasks in the close being worked now (last month's), for the "attach to a close task" picker. */
+export async function listCloseTasks(clientId: string): Promise<{ monthLabel?: string; items?: CloseTaskOption[]; error?: string }> {
+  const staff = await me();
+  if (!staff) return { error: "Not signed in." };
+  const supabase = await createClient();
+  const monthDate = closeMonthDate();
+  const { data: close } = await supabase.from("client_closes").select("id").eq("client_id", clientId).eq("month_date", monthDate).maybeSingle<{ id: string }>();
+  const monthLabel = formatMonthLabel(monthDate);
+  if (!close) return { monthLabel, items: [] };
+  const { data } = await supabase
+    .from("close_checklist_items")
+    .select("id, title, phase, due_date, role")
+    .eq("close_id", close.id)
+    .eq("is_done", false)
+    .order("sort_order")
+    .returns<{ id: string; title: string; phase: string; due_date: string | null; role: string }[]>();
+  return { monthLabel, items: (data ?? []).map((i) => ({ id: i.id, title: i.title, phase: i.phase, dueDate: i.due_date, role: i.role })) };
+}
+
+/**
+ * Attaches an email to a month-end close task (it then shows on the task and on the assignee's
+ * Docket), and optionally files it into the client's Outlook folder at the same time.
+ */
+export async function attachEmailToTask(opts: {
+  itemId: string;
+  alsoFile: boolean;
+  suggestionId?: string;
+  email?: { messageId: string; subject: string; fromName: string; fromEmail: string; webLink: string; receivedAt: string };
+}): Promise<{ error?: string; message?: string }> {
+  const staff = await me();
+  if (!staff) return { error: "Not signed in." };
+  const supabase = await createClient();
+
+  const { data: item } = await supabase
+    .from("close_checklist_items")
+    .select("id, title, client_closes(client_id)")
+    .eq("id", opts.itemId)
+    .maybeSingle<{ id: string; title: string; client_closes: { client_id: string } | null }>();
+  if (!item) return { error: "That task isn't available any more." };
+  const clientId = item.client_closes?.client_id ?? null;
+
+  let mail = opts.email ?? null;
+  if (opts.suggestionId) {
+    const { data: sg } = await supabase
+      .from("docket_suggestions")
+      .select("subject, from_name, from_email, web_link, received_at")
+      .eq("id", opts.suggestionId)
+      .eq("staff_id", staff.id)
+      .maybeSingle<{ subject: string | null; from_name: string | null; from_email: string | null; web_link: string | null; received_at: string | null }>();
+    if (!sg) return { error: "That suggestion is gone." };
+    mail = { messageId: "", subject: sg.subject ?? "", fromName: sg.from_name ?? "", fromEmail: sg.from_email ?? "", webLink: sg.web_link ?? "", receivedAt: sg.received_at ?? "" };
+  }
+  if (!mail) return { error: "No email to attach." };
+
+  // File first, so the link we keep is the one that works after the move.
+  let filedNote = "";
+  let link = mail.webLink;
+  if (opts.alsoFile && clientId) {
+    const r = await fileEmail({ messageId: mail.messageId || undefined, suggestionId: opts.suggestionId, fromEmail: mail.fromEmail, target: { kind: "client", clientId } });
+    if (r.error) filedNote = " The email could not be filed to the client folder: " + r.error;
+    else {
+      filedNote = " Filed to the client folder too.";
+      if (r.webLink) link = r.webLink;
+    }
+  }
+
+  const { error } = await supabase.from("close_item_emails").insert({
+    item_id: item.id,
+    attached_by: staff.id,
+    subject: mail.subject.slice(0, 300),
+    from_name: mail.fromName,
+    from_email: mail.fromEmail,
+    web_link: link || null,
+    received_at: mail.receivedAt || null,
+  });
+  if (error) return { error: error.message };
+  if (opts.suggestionId) await supabase.from("docket_suggestions").update({ status: "accepted" }).eq("id", opts.suggestionId).eq("staff_id", staff.id);
+  revalidatePath("/docket");
+  if (clientId) revalidatePath("/close-tracker/" + clientId);
+  return { message: "Attached to “" + item.title + "”." + filedNote };
 }

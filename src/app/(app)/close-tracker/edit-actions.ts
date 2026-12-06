@@ -19,6 +19,8 @@ export interface TaskInput {
   role: TaskRole;
   due_basis: DueBasis | null;
   due_offset_days: number;
+  due_day: number | null; // used when due_basis is fixed_day
+  assignee_staff_id: string | null; // a specific person; null = whoever is the close's preparer/reviewer
   due_date: string | null; // only for a started close
   how_to: string | null;
   claude_skill: string | null;
@@ -56,7 +58,7 @@ export async function saveTask(scope: TaskScope, id: string | null, input: TaskI
   const templateId = scope.kind === "template" ? await defaultTemplateId(supabase) : undefined;
   if (scope.kind === "template" && !templateId) return { error: "No default template found." };
 
-  const common = { role: input.role, how_to: input.how_to?.trim() || null, claude_skill: input.claude_skill || null };
+  const common = { role: input.role, assignee_staff_id: input.assignee_staff_id || null, how_to: input.how_to?.trim() || null, claude_skill: input.claude_skill || null };
   const schedule =
     scope.kind === "close"
       ? { ...common, due_date: input.due_date || null }
@@ -64,6 +66,7 @@ export async function saveTask(scope: TaskScope, id: string | null, input: TaskI
           ...common,
           due_basis: input.due_basis || null,
           due_offset_days: Number.isFinite(input.due_offset_days) ? input.due_offset_days : 0,
+          due_day: input.due_basis === "fixed_day" ? Math.min(31, Math.max(1, Math.round(input.due_day ?? 1))) : null,
           frequency: input.frequency,
           only_months: input.only_months && input.only_months.length > 0 ? input.only_months : null,
           anchor_date: input.anchor_date || null,

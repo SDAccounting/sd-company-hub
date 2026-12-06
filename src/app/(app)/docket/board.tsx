@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useOptimistic, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { toggleChecklistItem } from "../close-tracker/actions";
+import type { CloseDue } from "@/lib/close-daily";
 import { addDocketTask, deleteDocketTask, markDocketSeen, reassignDocketTask, updateDocketTask, type Bucket } from "./actions";
 
 export interface DocketTask {
@@ -55,7 +57,9 @@ export function DocketBoard({
   chips,
   readOnly = false,
   inbox,
+  closeItems = [],
 }: {
+  closeItems?: CloseDue[];
   tasks: DocketTask[];
   people: { id: string; name: string }[];
   meId: string;
@@ -78,6 +82,7 @@ export function DocketBoard({
   const [reassigningId, setReassigningId] = useState<string | null>(null);
   const [overBucket, setOverBucket] = useState<Bucket | null>(null);
   const [listening, setListening] = useState(false);
+  const [closedIds, setClosedIds] = useState<Set<string>>(new Set());
 
   const nameOf = (id: string | null) => people.find((p) => p.id === id)?.name ?? "someone";
   const viewingOwn = viewingId === meId;
@@ -200,6 +205,74 @@ export function DocketBoard({
       )}
 
       {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</div>}
+
+      {closeItems.filter((c) => !closedIds.has(c.id)).length > 0 && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h2 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
+            Month-end close
+            <span className="rounded-full bg-slate-900 px-2 py-0.5 font-mono text-xs text-white">{closeItems.filter((c) => !closedIds.has(c.id)).length}</span>
+            <span className="text-xs font-normal text-slate-400">tasks from the Close Tracker that are overdue, due today or due this week</span>
+          </h2>
+          {(["overdue", "today", "soon"] as const).map((when) => {
+            const rows = closeItems.filter((c) => c.when === when && !closedIds.has(c.id));
+            if (rows.length === 0) return null;
+            const heading = when === "overdue" ? "Overdue" : when === "today" ? "Due today" : "Coming up (next 7 days)";
+            const color = when === "overdue" ? "text-red-600" : when === "today" ? "text-orange-700" : "text-slate-500";
+            return (
+              <div key={when} className="mt-3">
+                <h3 className={`text-xs font-semibold uppercase tracking-wide ${color}`}>
+                  {heading} <span className="font-mono">({rows.length})</span>
+                </h3>
+                <ul className="mt-1 divide-y divide-slate-100">
+                  {rows.map((c) => (
+                    <li key={c.id} className="flex items-start gap-3 py-2">
+                      <input
+                        type="checkbox"
+                        disabled={readOnly}
+                        onChange={() => {
+                          setClosedIds((s) => new Set(s).add(c.id));
+                          startTransition(async () => {
+                            await toggleChecklistItem(c.id, c.closeId, c.clientId, true);
+                            router.refresh();
+                          });
+                        }}
+                        className="mt-0.5 h-4 w-4 accent-emerald-700"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm text-slate-900">
+                          <Link href={`/close-tracker/${c.clientId}`} className="font-semibold hover:underline">
+                            {c.clientName}
+                          </Link>
+                          <span className="text-slate-400"> · </span>
+                          {c.title}
+                        </p>
+                        <p className="text-xs text-slate-400">
+                          {c.phase} · {c.role} · due {new Date(c.dueDate + "T12:00:00").toLocaleDateString("en-CA", { month: "short", day: "numeric" })}
+                        </p>
+                        {c.emails.length > 0 && (
+                          <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs">
+                            {c.emails.map((e) =>
+                              e.webLink ? (
+                                <a key={e.id} href={e.webLink} target="_blank" rel="noopener noreferrer" className="truncate text-emerald-700 underline" title={e.fromName}>
+                                  ✉ {e.subject}
+                                </a>
+                              ) : (
+                                <span key={e.id} className="truncate text-slate-500">
+                                  ✉ {e.subject}
+                                </span>
+                              ),
+                            )}
+                          </p>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </section>
+      )}
 
       {viewingOwn && inbox}
 

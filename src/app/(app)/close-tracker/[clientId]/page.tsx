@@ -53,6 +53,17 @@ export default async function ClientClosePage({
     .order("full_name")
     .returns<Staff[]>();
 
+  const { data: mailRows } =
+    items && items.length > 0
+      ? await supabase
+          .from("close_item_emails")
+          .select("id, item_id, subject, from_name, web_link")
+          .in("item_id", items.map((i) => i.id))
+          .returns<{ id: string; item_id: string; subject: string | null; from_name: string | null; web_link: string | null }[]>()
+      : { data: [] as { id: string; item_id: string; subject: string | null; from_name: string | null; web_link: string | null }[] };
+  const nameById = new Map((staffList ?? []).map((s) => [s.id, s.full_name]));
+  const assigneeOf = (i: CloseChecklistItem) =>
+    nameById.get(i.assignee_staff_id ?? (i.role === "preparer" ? close?.preparer_staff_id : close?.reviewer_staff_id) ?? "") ?? null;
   const phases = Array.from(new Set((items ?? []).map((i) => i.phase)));
   const mailto = buildStatementRequestMailto(client, monthLabel);
 
@@ -137,6 +148,8 @@ export default async function ClientClosePage({
                       closeId={close.id}
                       clientId={client.id}
                       context={`${client.display_name}, ${monthLabel} close`}
+                      assignee={assigneeOf(item)}
+                      emails={(mailRows ?? []).filter((m) => m.item_id === item.id).map((m) => ({ id: m.id, subject: m.subject ?? "(no subject)", fromName: m.from_name ?? "", webLink: m.web_link }))}
                     />
                   ))}
               </ul>
@@ -161,11 +174,13 @@ export default async function ClientClosePage({
                   role: i.role,
                   due_basis: null,
                   due_offset_days: 0,
+                  assignee_staff_id: i.assignee_staff_id,
                   due_date: i.due_date,
                   how_to: i.how_to,
                   claude_skill: i.claude_skill,
                 }))}
                 schedulable={false}
+                people={(staffList ?? []).map((s) => ({ id: s.id, name: s.full_name }))}
               />
             </div>
           </details>

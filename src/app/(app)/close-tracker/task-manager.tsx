@@ -25,6 +25,8 @@ export interface EditableTask {
   role: TaskRole;
   due_basis: DueBasis | null;
   due_offset_days: number;
+  due_day?: number | null;
+  assignee_staff_id?: string | null;
   due_date?: string | null;
   how_to: string | null;
   claude_skill: string | null;
@@ -38,11 +40,13 @@ function TaskForm({
   scope,
   initial,
   schedulable,
+  people,
   onDone,
 }: {
   scope: TaskScope;
   initial?: EditableTask;
   schedulable: boolean;
+  people: { id: string; name: string }[];
   onDone: () => void;
 }) {
   const [phase, setPhase] = useState(initial?.phase ?? "Additional Items");
@@ -55,6 +59,8 @@ function TaskForm({
   const [dueBasis, setDueBasis] = useState<DueBasis | "">(initial?.due_basis ?? "");
   const [offset, setOffset] = useState(String(initial?.due_offset_days ?? 0));
   const [dueDate, setDueDate] = useState(initial?.due_date ?? "");
+  const [dueDay, setDueDay] = useState(String(initial?.due_day ?? 15));
+  const [assignee, setAssignee] = useState(initial?.assignee_staff_id ?? "");
   const [howTo, setHowTo] = useState(initial?.how_to ?? "");
   const [skill, setSkill] = useState(initial?.claude_skill ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -77,6 +83,8 @@ function TaskForm({
         role,
         due_basis: dueBasis || null,
         due_offset_days: Number(offset) || 0,
+        due_day: dueBasis === "fixed_day" ? Number(dueDay) || 1 : null,
+        assignee_staff_id: assignee || null,
         due_date: dueDate || null,
         how_to: howTo,
         claude_skill: skill || null,
@@ -166,9 +174,17 @@ function TaskForm({
 
       <div className="flex flex-wrap items-center gap-2">
         <label className="text-xs text-slate-500">Done by</label>
-        <select value={role} onChange={(e) => setRole(e.target.value as TaskRole)} className={inputCls}>
+        <select value={role} onChange={(e) => setRole(e.target.value as TaskRole)} className={inputCls} title="Goes to whoever is the close's preparer or reviewer">
           <option value="preparer">Preparer</option>
           <option value="reviewer">Reviewer</option>
+        </select>
+        <select value={assignee} onChange={(e) => setAssignee(e.target.value)} className={inputCls} title="Optional: always give this task to one person">
+          <option value="">The close&apos;s {role}</option>
+          {people.map((p) => (
+            <option key={p.id} value={p.id}>
+              Always {p.name}
+            </option>
+          ))}
         </select>
         {schedulable ? (
           <>
@@ -181,14 +197,17 @@ function TaskForm({
                 </option>
               ))}
             </select>
-            <input
-              type="number"
-              value={offset}
-              onChange={(e) => setOffset(e.target.value)}
-              className={`${inputCls} w-20`}
-              title="Days after (+) or before (-) that date"
-            />
-            <span className="text-xs text-slate-400">days after</span>
+            {dueBasis === "fixed_day" ? (
+              <>
+                <input type="number" min={1} max={31} value={dueDay} onChange={(e) => setDueDay(e.target.value)} className={`${inputCls} w-20`} title="Day of the month (the month after the close month)" />
+                <span className="text-xs text-slate-400">of the month the close is worked in</span>
+              </>
+            ) : (
+              <>
+                <input type="number" value={offset} onChange={(e) => setOffset(e.target.value)} className={`${inputCls} w-20`} title="Days after (+) or before (-) that date" />
+                <span className="text-xs text-slate-400">days after</span>
+              </>
+            )}
           </>
         ) : (
           <>
@@ -228,7 +247,7 @@ function TaskForm({
   );
 }
 
-function TaskRow({ scope, task, schedulable }: { scope: TaskScope; task: EditableTask; schedulable: boolean }) {
+function TaskRow({ scope, task, schedulable, people }: { scope: TaskScope; task: EditableTask; schedulable: boolean; people: { id: string; name: string }[] }) {
   const [editing, setEditing] = useState(false);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -236,7 +255,7 @@ function TaskRow({ scope, task, schedulable }: { scope: TaskScope; task: Editabl
   if (editing) {
     return (
       <li className="py-2">
-        <TaskForm scope={scope} initial={task} schedulable={schedulable} onDone={() => setEditing(false)} />
+        <TaskForm scope={scope} initial={task} schedulable={schedulable} people={people} onDone={() => setEditing(false)} />
       </li>
     );
   }
@@ -245,7 +264,8 @@ function TaskRow({ scope, task, schedulable }: { scope: TaskScope; task: Editabl
     <li className="flex items-center justify-between gap-3 py-2">
       <div className="min-w-0">
         <span className="text-sm text-slate-900">{task.title}</span>
-        <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs capitalize text-slate-500">{task.role}</span>
+        <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs capitalize text-slate-500">{people.find((p) => p.id === task.assignee_staff_id)?.name ?? task.role}</span>
+        {schedulable && task.due_basis === "fixed_day" && task.due_day && <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">Due day {task.due_day}</span>}
         {schedulable && task.frequency !== "monthly" && (
           <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
             {describeSchedule(task)}
@@ -280,10 +300,12 @@ export function TaskManager({
   scope,
   tasks,
   schedulable,
+  people = [],
 }: {
   scope: TaskScope;
   tasks: EditableTask[];
   schedulable: boolean;
+  people?: { id: string; name: string }[];
 }) {
   const [adding, setAdding] = useState(false);
   const known = CLOSE_PHASES.map((p) => p.name);
@@ -295,7 +317,7 @@ export function TaskManager({
     <div className="space-y-4">
       <div>
         {adding ? (
-          <TaskForm scope={scope} schedulable={schedulable} onDone={() => setAdding(false)} />
+          <TaskForm scope={scope} schedulable={schedulable} people={people} onDone={() => setAdding(false)} />
         ) : (
           <button type="button" className={btnCls} onClick={() => setAdding(true)}>
             + Add task
@@ -310,7 +332,7 @@ export function TaskManager({
             {tasks
               .filter((t) => t.phase === phase)
               .map((t) => (
-                <TaskRow key={t.id} scope={scope} task={t} schedulable={schedulable} />
+                <TaskRow key={t.id} scope={scope} task={t} schedulable={schedulable} people={people} />
               ))}
           </ul>
         </div>

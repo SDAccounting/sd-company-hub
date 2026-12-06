@@ -3,6 +3,7 @@ import { getStaffAccess } from "@/lib/access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { DocketBoard, type DocketTask } from "./board";
 import { InboxPanel } from "./inbox-panel";
+import { closeItemsFor } from "@/lib/close-daily";
 
 export const dynamic = "force-dynamic";
 
@@ -113,5 +114,7 @@ export default async function DocketPage({ searchParams }: { searchParams: Promi
     );
   }
 
-  return <DocketBoard tasks={tasks} people={people} meId={access.staff.id} viewingId={viewingId} chips={chips} readOnly={readOnly} inbox={inbox} />;
+  const closeItems = await closeItemsFor(supabase, viewingId).catch(() => []);
+
+  return <DocketBoard closeItems={closeItems} tasks={tasks} people={people} meId={access.staff.id} viewingId={viewingId} chips={chips} readOnly={readOnly} inbox={inbox} />;
 }

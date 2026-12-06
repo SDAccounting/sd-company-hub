@@ -20,7 +20,11 @@ export function ChecklistItemRow({
   closeId,
   clientId,
   context,
+  assignee,
+  emails = [],
 }: {
+  assignee?: string | null;
+  emails?: { id: string; subject: string; fromName: string; webLink: string | null }[];
   item: CloseChecklistItem;
   closeId: string;
   clientId: string;
@@ -47,12 +51,30 @@ export function ChecklistItemRow({
             {item.title}
           </span>
           <span className="flex shrink-0 items-center gap-2 text-xs">
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 capitalize text-slate-500">{item.role}</span>
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-500">
+              <span className="capitalize">{item.role}</span>
+              {assignee ? ` · ${assignee}` : ""}
+            </span>
             {due && (
               <span className={due.overdue ? "font-medium text-red-600" : "text-slate-400"}>Due {due.text}</span>
             )}
           </span>
         </div>
+        {emails.length > 0 && (
+          <p className="mt-1 flex flex-wrap gap-x-3 text-xs">
+            {emails.map((e) =>
+              e.webLink ? (
+                <a key={e.id} href={e.webLink} target="_blank" rel="noopener noreferrer" className="text-emerald-700 underline" title={e.fromName}>
+                  ✉ {e.subject}
+                </a>
+              ) : (
+                <span key={e.id} className="text-slate-500">
+                  ✉ {e.subject}
+                </span>
+              ),
+            )}
+          </p>
+        )}
         {(item.how_to || item.claude_skill) && !item.is_done && (
           <div className="mt-1 space-y-0.5 text-xs text-slate-500">
             {item.how_to && <p className="whitespace-pre-wrap">{item.how_to}</p>}

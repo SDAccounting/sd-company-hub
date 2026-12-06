@@ -80,13 +80,14 @@ export function expandForMonth(t: ScheduledTask, monthDate: string): string[] {
   }
 }
 
-export type DueBasis = "statement" | "categorize" | "close";
+export type DueBasis = "statement" | "categorize" | "close" | "fixed_day";
 export type TaskRole = "preparer" | "reviewer";
 
 export const DUE_BASIS_LABEL: Record<DueBasis, string> = {
   statement: "Statement date",
   categorize: "Categorize-by date",
   close: "Close-by date",
+  fixed_day: "A set day of the month",
 };
 
 /** Which date a task hangs off when none is chosen. */
