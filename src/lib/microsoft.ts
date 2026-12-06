@@ -173,7 +173,8 @@ export async function inboxSince(token: string, sinceIso: string, top = 60): Pro
 
 /** Free-text search of everything still in the Inbox folder, any age, newest first. */
 export async function searchMail(token: string, query: string, top = 100): Promise<MailItem[]> {
-  const q = encodeURIComponent(`"${query.replace(/["\]/g, " ").trim()}"`);
+  const clean = query.split("\"").join(" ").split(String.fromCharCode(92)).join(" ").trim();
+  const q = encodeURIComponent(`"${clean}"`);
   const rows = await graph(token, `/me/mailFolders/inbox/messages?$search=${q}&$top=${top}&$select=${SELECT}`);
   return rows.map(toItem).sort((x, y) => y.receivedAt.localeCompare(x.receivedAt));
 }
