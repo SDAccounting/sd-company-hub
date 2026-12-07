@@ -239,15 +239,9 @@ export async function emailBody(opts: { messageId?: string; suggestionId?: strin
     if (res.status === 404) return { error: "That email isn't in your mailbox any more." };
     if (!res.ok) return { error: "Outlook said " + res.status + "." };
     const j = (await res.json()) as { body?: { content?: string } };
-    const text = (j.body?.content ?? "").replace(/
-/g, "
-").replace(/
-{3,}/g, "
-
-").trim();
-    return { body: text.length > 6000 ? text.slice(0, 6000) + "
-
-… (open the email in Outlook for the rest)" : text || "(No text in this email.)" };
+    const text = (j.body?.content ?? "").split(String.fromCharCode(13)).join("").replace(/\n{3,}/g, "\n\n").trim();
+    const more = "\n\n… (open the email in Outlook for the rest)";
+    return { body: text.length > 6000 ? text.slice(0, 6000) + more : text || "(No text in this email.)" };
   } catch (e) {
     const m = e instanceof Error ? e.message : "Couldn't load the email.";
     return { error: m === "NEEDS_RECONNECT" ? RECONNECT_FILE : m };
