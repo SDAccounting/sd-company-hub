@@ -17,6 +17,12 @@ const words = (s: string) => norm(s).split(" ").filter((w) => w && !STOP.has(w))
 const INTERNAL = new Set(["sdaccounting.ca", ...(process.env.INTERNAL_EMAIL_DOMAINS ?? "").toLowerCase().split(",").map((d) => d.trim()).filter(Boolean)]);
 export const isInternalSender = (email: string) => INTERNAL.has((email.toLowerCase().split("@")[1] ?? "").trim());
 
+// The Docket's own overdue-items summaries: not tasks, and safe to delete (they're re-sent daily).
+const NOTICE = new Set(["docket@sdaccounting.ca", ...(process.env.HUB_NOTICE_SENDERS ?? "").toLowerCase().split(",").map((d) => d.trim()).filter(Boolean)]);
+// Also the daily remittance reminders, which go out from the firm address as "SD Accounting".
+export const isHubNotice = (m: { fromEmail: string; fromName?: string; subject?: string }) =>
+  NOTICE.has(m.fromEmail.toLowerCase().trim()) || (m.fromName === "SD Accounting" && /due soons*[—-]s*Remittances/i.test(m.subject ?? ""));
+
 interface ClientRow { id: string; display_name: string; email: string | null }
 
 export interface ClientIndex {

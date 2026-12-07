@@ -222,7 +222,7 @@ export async function forwardMail(token: string, messageId: string, toEmail: str
   return `Outlook said ${res.status}: ${(await res.text()).slice(0, 160)}`;
 }
 
-async function graphJson<T>(token: string, method: string, path: string, body?: unknown): Promise<{ ok: boolean; status: number; json: T | null; text: string }> {
+export async function graphJson<T>(token: string, method: string, path: string, body?: unknown): Promise<{ ok: boolean; status: number; json: T | null; text: string }> {
   const res = await fetch(`https://graph.microsoft.com/v1.0${path}`, {
     method,
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },

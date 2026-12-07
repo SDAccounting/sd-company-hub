@@ -450,7 +450,7 @@ function FileControl({
           className="max-w-full truncate rounded-md border border-emerald-700 px-3 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-40"
           title={choice?.label}
         >
-          {choice ? "📁 File to " + choice.label.replace(/^Inbox\//, "") : "📁 File to…"}
+          {choice ? (choice.label === "Deleted Items" ? "🗑 Move to Deleted Items" : "📁 File to " + choice.label.replace(/^Inbox\//, "")) : "📁 File to…"}
         </button>
         <button
           onClick={() => {
@@ -624,8 +624,10 @@ function FilingPanel({
   pending: boolean;
   run: (fn: () => Promise<{ error?: string } | { message: string }>, onOk?: () => void) => void;
 }) {
-  const withSug = rows.filter((r) => r.folder);
+  const withSug = rows.filter((r) => r.folder && r.folder.path !== "Deleted Items");
+  const notices = rows.filter((r) => r.folder?.path === "Deleted Items");
   const without = rows.filter((r) => !r.folder);
+  const shown = [...withSug, ...notices];
   const [showNone, setShowNone] = useState(false);
   const scan = (mode: "new" | "backlog") =>
     run(async () => {
@@ -651,10 +653,19 @@ function FilingPanel({
         {withSug.length > 0 && (
           <button
             disabled={pending}
-            onClick={() => confirm("File " + Math.min(40, withSug.length) + " emails into their suggested folders now? They move out of your Inbox.") && run(fileAllSuggested)}
+            onClick={() => confirm("File " + Math.min(40, withSug.length) + " emails into their suggested folders now? They move out of your Inbox.") && run(() => fileAllSuggested("folders"))}
             className="rounded-lg border border-emerald-700 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50"
           >
             📁 File all {withSug.length} suggestions
+          </button>
+        )}
+        {notices.length > 0 && (
+          <button
+            disabled={pending}
+            onClick={() => confirm("Move " + Math.min(40, notices.length) + " Docket notice emails to Deleted Items? (They are re-sent every day; you can still restore them from Deleted Items.)") && run(() => fileAllSuggested("trash"))}
+            className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            🗑 Delete {notices.length} Docket notice{notices.length === 1 ? "" : "s"}
           </button>
         )}
         <label className="ml-auto flex items-center gap-2 text-xs text-slate-500" title="New mail from a sender you've already filed to the same folder twice is moved there for you, with no click.">
@@ -666,11 +677,11 @@ function FilingPanel({
       {rows.length === 0 && <p className="mt-3 text-xs text-slate-400">Nothing waiting. Press Scan for new mail, or Bring in older emails to work through what&apos;s already in your Inbox.</p>}
 
       <ul className="mt-3 divide-y divide-slate-100">
-        {withSug.slice(0, 60).map((r) => (
+        {shown.slice(0, 60).map((r) => (
           <FilingRowItem key={r.id} r={r} clients={clients} folders={folders} folderError={folderError} loadFolders={loadFolders} pending={pending} run={run} />
         ))}
       </ul>
-      {withSug.length > 60 && <p className="mt-2 text-xs text-slate-400">Showing 60 of {withSug.length}. File these and the next ones appear.</p>}
+      {shown.length > 60 && <p className="mt-2 text-xs text-slate-400">Showing 60 of {shown.length}. File these and the next ones appear.</p>}
 
       {without.length > 0 && (
         <div className="mt-3">

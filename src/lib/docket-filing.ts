@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { accessTokenFor, inboxPage, listFolders, moveMail, type MailItem, type OutlookFolder } from "@/lib/microsoft";
-import { isInternalSender, loadClientIndex, suggestClient } from "@/lib/email-client-match";
+import { accessTokenFor, graphJson, inboxPage, listFolders, moveMail, type MailItem, type OutlookFolder } from "@/lib/microsoft";
+import { isHubNotice, isInternalSender, loadClientIndex, suggestClient } from "@/lib/email-client-match";
 
 // The filing scan: brings emails from the Inbox into the filing queue with a suggested folder.
 //   "new"     = everything that arrived since the last scan
@@ -62,6 +62,36 @@ async function aiFolders(emails: MailItem[], folders: OutlookFolder[]): Promise<
   return out;
 }
 
+const WEBMAIL = new Set(["gmail.com", "outlook.com", "hotmail.com", "yahoo.com", "yahoo.ca", "icloud.com", "live.com", "bell.net", "rogers.com", "sympatico.ca", "shaw.ca", "telus.net", "msn.com", "aol.com", "me.com", "protonmail.com"]);
+
+/**
+ * For each sender with no other suggestion: search the mailbox for earlier emails from them (or, for a
+ * company address, from anyone at that company) and see which folder those were filed in.
+ */
+async function historyFolders(token: string, senders: string[], folders: OutlookFolder[]): Promise<Map<string, OutlookFolder>> {
+  const byId = new Map(folders.filter((f) => f.path !== "Inbox").map((f) => [f.id, f]));
+  const out = new Map<string, OutlookFolder>();
+  const list = [...new Set(senders.map((e) => e.toLowerCase()).filter((e) => e.includes("@") && !isInternalSender(e)))].slice(0, 30);
+  const lookup = async (term: string): Promise<OutlookFolder | null> => {
+    const r = await graphJson<{ value?: { parentFolderId?: string }[] }>(token, "GET", `/me/messages?$search=${encodeURIComponent('"from:' + term + '"')}&$top=25&$select=parentFolderId`);
+    const count = new Map<string, number>();
+    for (const m of r.json?.value ?? []) if (m.parentFolderId && byId.has(m.parentFolderId)) count.set(m.parentFolderId, (count.get(m.parentFolderId) ?? 0) + 1);
+    const best = [...count].sort((a, b) => b[1] - a[1])[0];
+    return best ? (byId.get(best[0]) ?? null) : null;
+  };
+  for (let i = 0; i < list.length; i += 5) {
+    await Promise.all(
+      list.slice(i, i + 5).map(async (email) => {
+        let f = await lookup(email);
+        const domain = email.split("@")[1];
+        if (!f && domain && !WEBMAIL.has(domain)) f = await lookup(domain);
+        if (f) out.set(email, f);
+      }),
+    );
+  }
+  return out;
+}
+
 export type Sug = { folderId: string | null; path: string | null; clientId: string | null; reason: "sender" | "client" | "ai" | null; autoOk: boolean };
 
 /**
@@ -81,6 +111,7 @@ export async function suggestFolders(token: string, staffId: string, emails: Mai
   const ix = await loadClientIndex().catch(() => null);
 
   const sugs: Sug[] = emails.map((e) => {
+    if (isHubNotice(e)) return { folderId: "deleteditems", path: "Deleted Items", clientId: null, reason: "sender", autoOk: true };
     const m = bySender.get(e.fromEmail.toLowerCase());
     if (m) return { folderId: m.folder_id, path: m.folder_path, clientId: null, reason: "sender", autoOk: m.times >= 2 };
     const clientId = ix ? suggestClient(ix, e.fromEmail, e.subject, e.preview) : null;
@@ -90,6 +121,14 @@ export async function suggestFolders(token: string, staffId: string, emails: Mai
       return { folderId: f?.id ?? null, path: f?.path ?? "Inbox/Customers/" + client.display_name, clientId, reason: "client", autoOk: false };
     }
     return { folderId: null, path: null, clientId: null, reason: null, autoOk: false };
+  });
+
+  // Where earlier emails from the same sender (or the same company's domain) were filed.
+  const hist = await historyFolders(token, emails.filter((e, i) => !sugs[i].reason).map((e) => e.fromEmail), folders).catch(() => new Map<string, OutlookFolder>());
+  emails.forEach((e, i) => {
+    if (sugs[i].reason) return;
+    const f = hist.get(e.fromEmail.toLowerCase());
+    if (f) sugs[i] = { folderId: f.id, path: f.path, clientId: null, reason: "sender", autoOk: false };
   });
 
   // Claude handles what's left, in batches of 40.

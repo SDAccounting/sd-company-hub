@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { accessTokenFor, getMail, inboxSince, sentSince, type MailItem } from "@/lib/microsoft";
 import { suggestFolders, type Sug } from "@/lib/docket-filing";
+import { isHubNotice } from "@/lib/email-client-match";
 
 // The Docket's inbox scan: read what arrived, ask Claude which emails are
 // waiting on the person, and store those as suggestions they can accept.
@@ -82,7 +83,7 @@ export async function scanInbox(staffId: string, force = false): Promise<ScanRes
       const when = e.conversationId ? sent.get(e.conversationId) : undefined;
       return !!when && when > e.receivedAt;
     };
-    const fresh = emails.filter((e) => !seen.has(e.id) && !answered(e)).slice(0, 60);
+    const fresh = emails.filter((e) => !seen.has(e.id) && !answered(e) && !isHubNotice(e)).slice(0, 60);
 
     let added = 0;
     if (fresh.length > 0) {

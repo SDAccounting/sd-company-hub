@@ -405,7 +405,7 @@ export async function scanFiling(mode: "new" | "backlog"): Promise<{ message: st
 }
 
 /** Files every pending email that has a suggested folder (up to 40 at a time). */
-export async function fileAllSuggested(): Promise<{ message?: string; error?: string }> {
+export async function fileAllSuggested(mode: "folders" | "trash" = "folders"): Promise<{ message?: string; error?: string }> {
   const staff = await me();
   if (!staff) return { error: "Not signed in." };
   const supabase = await createClient();
@@ -415,6 +415,7 @@ export async function fileAllSuggested(): Promise<{ message?: string; error?: st
     .eq("staff_id", staff.id)
     .eq("status", "pending")
     .not("suggested_folder_path", "is", null)
+    .filter("suggested_folder_path", mode === "trash" ? "eq" : "neq", "Deleted Items")
     .order("received_at", { ascending: false })
     .limit(40)
     .returns<{ id: string; suggested_folder_id: string | null; suggested_folder_path: string; suggested_client_id: string | null }[]>();
@@ -434,7 +435,7 @@ export async function fileAllSuggested(): Promise<{ message?: string; error?: st
     } else filed++;
   }
   revalidatePath("/docket");
-  const { count } = await supabase.from("docket_file_queue").select("id", { count: "exact", head: true }).eq("staff_id", staff.id).eq("status", "pending").not("suggested_folder_path", "is", null);
+  const { count } = await supabase.from("docket_file_queue").select("id", { count: "exact", head: true }).eq("staff_id", staff.id).eq("status", "pending").not("suggested_folder_path", "is", null).filter("suggested_folder_path", mode === "trash" ? "eq" : "neq", "Deleted Items");
   if (filed === 0 && firstError) return { error: firstError };
   return { message: `Filed ${filed} email${filed === 1 ? "" : "s"}.${(count ?? 0) > 0 ? ` ${count} more with suggestions: press again.` : ""}${firstError ? " Some could not be filed: " + firstError : ""}` };
 }
