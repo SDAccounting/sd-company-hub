@@ -313,3 +313,13 @@ export async function inboxPage(token: string, filter: string | null, top = 100)
   const rows = await graph(token, `/me/mailFolders/inbox/messages?${f}$orderby=receivedDateTime desc&$top=${top}&$select=${SELECT}`);
   return rows.map(toItem);
 }
+
+/** One message by id (null if it has been moved or deleted). */
+export async function getMail(token: string, messageId: string): Promise<MailItem | null> {
+  const res = await fetch(`https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(messageId)}?$select=${SELECT}`, {
+    headers: { Authorization: `Bearer ${token}`, Prefer: 'outlook.body-content-type="text"' },
+    cache: "no-store",
+  });
+  if (!res.ok) return null;
+  return toItem((await res.json()) as GraphMessage);
+}

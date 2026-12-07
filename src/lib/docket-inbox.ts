@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { accessTokenFor, inboxSince, sentSince, type MailItem } from "@/lib/microsoft";
+import { accessTokenFor, getMail, inboxSince, sentSince, type MailItem } from "@/lib/microsoft";
 import { suggestFolders, type Sug } from "@/lib/docket-filing";
 
 // The Docket's inbox scan: read what arrived, ask Claude which emails are
@@ -70,6 +70,7 @@ export async function scanInbox(staffId: string, force = false): Promise<ScanRes
     if (!since || now - since > MAX_LOOKBACK_MS) since = now - MAX_LOOKBACK_MS;
 
     const token = await accessTokenFor(staffId);
+    await refreshPending(token, staffId).catch(() => null);
     const emails = await inboxSince(token, new Date(since).toISOString());
 
     // Skip anything already suggested (accepted or dismissed included).
@@ -119,5 +120,31 @@ export async function scanInbox(staffId: string, force = false): Promise<ScanRes
     const message = e instanceof Error ? e.message : "The inbox check failed.";
     await db.from("docket_ms_connections").update({ last_error: message }).eq("staff_id", staffId);
     return { ok: false, added: 0, checked: 0, error: message };
+  }
+}
+
+/** Re-works the folder suggestion and recipients of cards already waiting (they were made before the rules improved). */
+async function refreshPending(token: string, staffId: string): Promise<void> {
+  const db = createAdminClient();
+  const { data: rows } = await db
+    .from("docket_suggestions")
+    .select("id, msg_key")
+    .eq("staff_id", staffId)
+    .eq("status", "pending")
+    .or("suggested_folder_path.is.null,to_text.is.null")
+    .limit(30)
+    .returns<{ id: string; msg_key: string }[]>();
+  const mails: { id: string; mail: MailItem }[] = [];
+  for (const r of rows ?? []) {
+    const mail = await getMail(token, r.msg_key);
+    if (mail) mails.push({ id: r.id, mail });
+  }
+  if (mails.length === 0) return;
+  const { sugs } = await suggestFolders(token, staffId, mails.map((m) => m.mail));
+  for (let k = 0; k < mails.length; k++) {
+    await db
+      .from("docket_suggestions")
+      .update({ to_text: mails[k].mail.to || "", suggested_client_id: sugs[k]?.clientId ?? null, suggested_folder_id: sugs[k]?.folderId ?? null, suggested_folder_path: sugs[k]?.path ?? null })
+      .eq("id", mails[k].id);
   }
 }
