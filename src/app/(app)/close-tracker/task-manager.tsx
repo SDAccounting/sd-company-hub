@@ -30,6 +30,7 @@ export interface EditableTask {
   due_date?: string | null;
   how_to: string | null;
   claude_skill: string | null;
+  checklist?: string[] | null;
 }
 
 const inputCls = "rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900";
@@ -64,6 +65,7 @@ export function TaskForm({
   const [assignee, setAssignee] = useState(initial?.assignee_staff_id ?? "");
   const [howTo, setHowTo] = useState(initial?.how_to ?? "");
   const [skill, setSkill] = useState(initial?.claude_skill ?? "");
+  const [steps, setSteps] = useState((initial?.checklist ?? []).join("\n"));
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -89,6 +91,7 @@ export function TaskForm({
         due_date: dueDate || null,
         how_to: howTo,
         claude_skill: skill || null,
+        checklist: steps.split("\n"),
       });
       if (result.error) setError(result.error);
       else onDone();
@@ -225,6 +228,13 @@ export function TaskForm({
         rows={2}
         className={`${inputCls} w-full`}
       />
+      <textarea
+        value={steps}
+        onChange={(e) => setSteps(e.target.value)}
+        placeholder="Steps (a checklist inside the task), one per line"
+        rows={3}
+        className={`${inputCls} w-full`}
+      />
       <div className="flex items-center gap-2">
         <label className="text-xs text-slate-500">Claude skill</label>
         <input value={skill} onChange={(e) => setSkill(e.target.value)} placeholder="skill name, if needed" className={`${inputCls} w-56`} />
@@ -279,6 +289,9 @@ function TaskRow({ scope, task, schedulable, people }: { scope: TaskScope; task:
         <span className="text-sm text-slate-900">{task.title}</span>
         <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs capitalize text-slate-500">{people.find((p) => p.id === task.assignee_staff_id)?.name ?? task.role}</span>
         {schedulable && task.due_basis === "fixed_day" && task.due_day && <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">Due day {task.due_day}</span>}
+        {task.checklist && task.checklist.length > 0 && (
+          <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">{task.checklist.length} steps</span>
+        )}
         {schedulable && task.frequency !== "monthly" && (
           <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
             {describeSchedule(task)}

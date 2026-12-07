@@ -16,7 +16,7 @@ export default async function TemplatePage() {
   const { data: items } = template
     ? await supabase
         .from("close_checklist_template_items")
-        .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, due_day, assignee_staff_id, how_to, claude_skill")
+        .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, due_day, assignee_staff_id, how_to, claude_skill, checklist")
         .eq("template_id", template.id)
         .order("sort_order")
         .returns<EditableTask[]>()

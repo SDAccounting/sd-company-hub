@@ -25,6 +25,7 @@ export interface TaskInput {
   due_date: string | null; // only for a started close
   how_to: string | null;
   claude_skill: string | null;
+  checklist?: string[] | null; // the task's sub-steps, one per line
 }
 
 type Result = { error?: string };
@@ -59,7 +60,28 @@ export async function saveTask(scope: TaskScope, id: string | null, input: TaskI
   const templateId = scope.kind === "template" ? await defaultTemplateId(supabase) : undefined;
   if (scope.kind === "template" && !templateId) return { error: "No default template found." };
 
-  const common = { role: input.role, assignee_staff_id: input.assignee_staff_id || null, how_to: input.how_to?.trim() || null, claude_skill: input.claude_skill || null };
+  const steps = (input.checklist ?? []).map((s) => s.trim()).filter(Boolean);
+  let checklist: unknown = undefined; // left alone when the caller didn't send steps
+  if (input.checklist !== undefined) {
+    if (scope.kind === "close") {
+      // A live task keeps each step's tick, matched by wording.
+      let before: { text: string; done: boolean }[] = [];
+      if (id) {
+        const { data } = await supabase.from("close_checklist_items").select("checklist").eq("id", id).maybeSingle();
+        before = (data?.checklist as { text: string; done: boolean }[] | null) ?? [];
+      }
+      checklist = steps.length > 0 ? steps.map((text) => ({ text, done: before.find((b) => b.text === text)?.done ?? false })) : null;
+    } else {
+      checklist = steps.length > 0 ? steps : null;
+    }
+  }
+  const common = {
+    role: input.role,
+    assignee_staff_id: input.assignee_staff_id || null,
+    how_to: input.how_to?.trim() || null,
+    claude_skill: input.claude_skill || null,
+    ...(checklist !== undefined ? { checklist } : {}),
+  };
   const schedule =
     scope.kind === "close"
       ? { ...common, due_date: input.due_date || null }
@@ -141,6 +163,20 @@ export async function moveChecklistItem(closeId: string, clientId: string, itemI
   );
   const failed = results.find((r) => r.error);
   if (failed?.error) return { error: failed.error.message };
+  revalidatePath(`/close-tracker/${clientId}`);
+  return {};
+}
+
+/** Ticks one sub-step of a live task. */
+export async function toggleChecklistStep(itemId: string, clientId: string, index: number, done: boolean): Promise<Result> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("close_checklist_items").select("checklist").eq("id", itemId).maybeSingle();
+  if (error) return { error: error.message };
+  const steps = (data?.checklist as { text: string; done: boolean }[] | null) ?? [];
+  if (!steps[index]) return { error: "That step is gone." };
+  steps[index] = { ...steps[index], done };
+  const { error: upErr } = await supabase.from("close_checklist_items").update({ checklist: steps }).eq("id", itemId);
+  if (upErr) return { error: upErr.message };
   revalidatePath(`/close-tracker/${clientId}`);
   return {};
 }

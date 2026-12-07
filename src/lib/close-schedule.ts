@@ -81,6 +81,32 @@ export function expandForMonth(t: ScheduledTask, monthDate: string): string[] {
   }
 }
 
+/**
+ * What a task puts on the close for monthDate. Weekly and biweekly tasks fall on real dates in
+ * the month the close is worked in (the month after the statements), each due on its own date;
+ * everything else is one step whose due date comes from the task's due setting (due = null).
+ */
+export function occurrencesForClose(t: ScheduledTask, monthDate: string): { title: string; due: string | null }[] {
+  if ((t.frequency === "weekly" || t.frequency === "biweekly") && t.anchor_date) {
+    const [y, m] = monthDate.split("-").map(Number);
+    const year = m === 12 ? y + 1 : y;
+    const month = m === 12 ? 1 : m + 1; // 1-12, the working month
+    const step = t.frequency === "weekly" ? 7 : 14;
+    const [ay, am, ad] = t.anchor_date.split("-").map(Number);
+    const anchor = Date.UTC(ay, am - 1, ad);
+    const out: { title: string; due: string | null }[] = [];
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    for (let d = 1; d <= daysInMonth; d++) {
+      const diff = Math.round((Date.UTC(year, month - 1, d) - anchor) / 86400000);
+      if (diff % step === 0) {
+        out.push({ title: `${t.title} (${MONTH_NAMES[month - 1]} ${d})`, due: `${year}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}` });
+      }
+    }
+    return out;
+  }
+  return expandForMonth(t, monthDate).map((title) => ({ title, due: null }));
+}
+
 export type DueBasis = "statement" | "categorize" | "close" | "fixed_day";
 export type TaskRole = "preparer" | "reviewer";
 

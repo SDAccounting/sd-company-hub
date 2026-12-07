@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toggleChecklistItem } from "../actions";
-import { deleteTask } from "../edit-actions";
+import { deleteTask, toggleChecklistStep } from "../edit-actions";
 import { TaskForm, type EditableTask } from "../task-manager";
 import { claudeSkillLink } from "@/lib/close-schedule";
 import type { CloseChecklistItem } from "@/lib/types";
@@ -56,6 +56,7 @@ export function ChecklistItemRow({
       due_date: item.due_date,
       how_to: item.how_to,
       claude_skill: item.claude_skill,
+      checklist: (item.checklist ?? []).map((s) => s.text),
     };
     return (
       <li className="py-2.5">
@@ -131,6 +132,28 @@ export function ChecklistItemRow({
           </span>
         </div>
         {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+        {item.checklist && item.checklist.length > 0 && (
+          <ul className="mt-1.5 space-y-1">
+            {item.checklist.map((step, i) => (
+              <li key={i} className="flex items-start gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={step.done}
+                  disabled={pending}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    startTransition(async () => {
+                      const r = await toggleChecklistStep(item.id, clientId, i, checked);
+                      if (r.error) setError(r.error);
+                    });
+                  }}
+                  className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 accent-slate-900"
+                />
+                <span className={step.done ? "text-slate-400 line-through" : "text-slate-700"}>{step.text}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         {emails.length > 0 && (
           <p className="mt-1 flex flex-wrap gap-x-3 text-xs">
             {emails.map((e) =>

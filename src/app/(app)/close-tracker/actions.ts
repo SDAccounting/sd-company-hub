@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { closeMonthDate } from "@/lib/close-tracker";
 import { basisForPhase, loadCategories } from "@/lib/close-categories";
-import { dueDate, expandForMonth, type DueBasis, type Frequency, type TaskRole } from "@/lib/close-schedule";
+import { dueDate, occurrencesForClose, type DueBasis, type Frequency, type TaskRole } from "@/lib/close-schedule";
 import type { CloseStatus } from "@/lib/types";
 
 type ScheduleCols = {
@@ -23,6 +23,7 @@ type NewItem = {
   how_to: string | null;
   claude_skill: string | null;
   assignee_staff_id?: string | null;
+  checklist?: { text: string; done: boolean }[] | null;
 };
 
 type TaskRow = {
@@ -37,6 +38,7 @@ type TaskRow = {
   assignee_staff_id: string | null;
   how_to: string | null;
   claude_skill: string | null;
+  checklist: string[] | null;
 } & ScheduleCols;
 
 /**
@@ -91,20 +93,21 @@ export async function startClose(clientId: string) {
   };
 
   const pushTask = (row: TaskRow) => {
-    const titles = expandForMonth(row, monthDate);
-    titles.forEach((title, i) =>
+    const occurrences = occurrencesForClose(row, monthDate);
+    occurrences.forEach((o, i) =>
       newItems.push({
         phase: row.phase,
-        title,
+        title: o.title,
         sort_order: row.sort_order + i,
         role: row.role,
-        due_date: row.due_basis === "fixed_day" && row.due_day ? dueDate(monthDate, "fixed_day", row.due_day, 0) : dueFor(row.phase, row.due_basis, row.due_offset_days),
+        due_date: o.due ?? (row.due_basis === "fixed_day" && row.due_day ? dueDate(monthDate, "fixed_day", row.due_day, 0) : dueFor(row.phase, row.due_basis, row.due_offset_days)),
         how_to: row.how_to,
         claude_skill: row.claude_skill,
         assignee_staff_id: row.assignee_staff_id,
+        checklist: row.checklist && row.checklist.length > 0 ? row.checklist.map((text) => ({ text, done: false })) : null,
       }),
     );
-    return titles.length;
+    return occurrences.length;
   };
 
   // Year-end-only clients: a short checklist instead of the monthly one.
@@ -128,7 +131,7 @@ export async function startClose(clientId: string) {
   if (templateId) {
     const { data: templateItems } = await supabase
       .from("close_checklist_template_items")
-      .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, due_day, assignee_staff_id, how_to, claude_skill")
+      .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, due_day, assignee_staff_id, how_to, claude_skill, checklist")
       .eq("template_id", templateId)
       .order("sort_order")
       .returns<TaskRow[]>();
@@ -189,6 +192,10 @@ export async function startClose(clientId: string) {
       due_date: dueFor("Account Reconciliation", "close", 0, a.statement_day, a.categorize_day, a.close_day),
       how_to: null,
       claude_skill: null,
+      checklist: [
+        { text: "Reconcile all accounts", done: false },
+        { text: "Review and fix all outstanding transactions before the month-end date that are not A/R or A/P related (potential duplicates)", done: false },
+      ],
     });
   });
   if (accountList.length === 0) {
@@ -207,7 +214,7 @@ export async function startClose(clientId: string) {
   const spentOneOffIds: string[] = [];
   const { data: extras } = await supabase
     .from("client_close_extra_tasks")
-    .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, due_day, assignee_staff_id, how_to, claude_skill")
+    .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, due_day, assignee_staff_id, how_to, claude_skill, checklist")
     .eq("client_id", clientId)
     .eq("active", true)
     .returns<TaskRow[]>();

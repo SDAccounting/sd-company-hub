@@ -161,6 +161,7 @@ export interface CloseChecklistItem {
   assignee_staff_id: string | null;
   how_to: string | null;
   claude_skill: string | null;
+  checklist: { text: string; done: boolean }[] | null;
   done_by: string | null;
   done_at: string | null;
   note: string | null;
