@@ -15,6 +15,7 @@ export interface Suggestion {
   text: string;
   bucket: Bucket;
   fromEmail: string;
+  toText: string;
   clientId: string | null;
   filedPath: string | null;
   folder: FolderGuess;
@@ -30,6 +31,7 @@ export interface Connection {
 
 export interface FilingRow {
   id: string;
+  toText: string;
   fromName: string;
   subject: string;
   receivedAt: string | null;
@@ -246,7 +248,10 @@ function SuggestionCard({
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
       <div className="flex justify-between gap-2 text-xs text-slate-500">
-        <span className="truncate">{s.fromName}</span>
+        <span className="truncate" title={s.fromEmail}>
+          {s.fromName}
+          {s.toText ? <span className="text-slate-400"> → {s.toText}</span> : null}
+        </span>
         <span className="shrink-0">{fmt(s.receivedAt)}</span>
       </div>
       <input value={text} onChange={(e) => setText(e.target.value)} className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm" />
@@ -325,7 +330,10 @@ function SearchCard({
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
       <div className="flex justify-between gap-2 text-xs text-slate-500">
-        <span className="truncate">{m.fromName}</span>
+        <span className="truncate" title={m.fromEmail}>
+          {m.fromName}
+          {m.to ? <span className="text-slate-400"> → {m.to}</span> : null}
+        </span>
         <span className="shrink-0">{fmt(m.receivedAt)}</span>
       </div>
       <input value={text} onChange={(e) => setText(e.target.value)} className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm" />
@@ -704,6 +712,7 @@ function FilingRowItem({
       <div className="flex items-baseline justify-between gap-3">
         <p className="min-w-0 truncate text-sm text-slate-900">
           <span className="font-semibold">{r.fromName}</span>
+          {r.toText ? <span className="text-slate-400"> → {r.toText}</span> : null}
           <span className="text-slate-400"> · </span>
           {r.webLink ? (
             <a href={r.webLink} target="_blank" rel="noopener noreferrer" className="hover:underline">

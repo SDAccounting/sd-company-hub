@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { accessTokenFor, inboxSince, sentSince, type MailItem } from "@/lib/microsoft";
-import { isInternalSender, loadClientIndex, suggestClient } from "@/lib/email-client-match";
+import { suggestFolders, type Sug } from "@/lib/docket-filing";
 
 // The Docket's inbox scan: read what arrived, ask Claude which emails are
 // waiting on the person, and store those as suggestions they can accept.
@@ -86,13 +86,9 @@ export async function scanInbox(staffId: string, force = false): Promise<ScanRes
     let added = 0;
     if (fresh.length > 0) {
       const picks = await triage(fresh);
-      const ix = await loadClientIndex().catch(() => null);
-      const { data: mem } = await db.from("docket_sender_folders").select("sender, folder_id, folder_path").eq("staff_id", staffId).returns<{ sender: string; folder_id: string; folder_path: string }[]>();
-      const folderOf = new Map((mem ?? []).filter((m) => !isInternalSender(m.sender)).map((m) => [m.sender, m]));
-      const rows = picks
-        .filter((p) => fresh[p.i] && typeof p.task === "string" && p.task.trim())
-        .map((p) => {
-          const e = fresh[p.i];
+      const chosen = picks.filter((p) => fresh[p.i] && typeof p.task === "string" && p.task.trim()).map((p) => ({ p, e: fresh[p.i] }));
+      const sugs: Sug[] = chosen.length ? (await suggestFolders(token, staffId, chosen.map((c) => c.e)).catch(() => ({ sugs: [] as Sug[] }))).sugs : [];
+      const rows = chosen.map(({ p, e }, k) => {
           return {
             staff_id: staffId,
             msg_key: e.id,
@@ -104,9 +100,10 @@ export async function scanInbox(staffId: string, force = false): Promise<ScanRes
             web_link: e.webLink || null,
             suggested_text: p.task.trim().slice(0, 200),
             suggested_bucket: p.bucket === "today" || p.bucket === "future" ? p.bucket : "week",
-            suggested_client_id: ix ? suggestClient(ix, e.fromEmail, e.subject, e.preview) : null,
-            suggested_folder_id: folderOf.get(e.fromEmail.toLowerCase())?.folder_id ?? null,
-            suggested_folder_path: folderOf.get(e.fromEmail.toLowerCase())?.folder_path ?? null,
+            to_text: e.to || null,
+            suggested_client_id: sugs[k]?.clientId ?? null,
+            suggested_folder_id: sugs[k]?.folderId ?? null,
+            suggested_folder_path: sugs[k]?.path ?? null,
           };
         });
       if (rows.length > 0) {

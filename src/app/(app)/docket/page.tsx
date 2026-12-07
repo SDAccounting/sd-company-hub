@@ -84,24 +84,24 @@ export default async function DocketPage({ searchParams }: { searchParams: Promi
         .maybeSingle<{ ms_email: string | null; last_scan_at: string | null; last_error: string | null; auto_file: boolean; file_backlog_done: boolean }>(),
       supabase
         .from("docket_suggestions")
-        .select("id, from_name, from_email, subject, received_at, web_link, suggested_text, suggested_bucket, suggested_client_id, filed_client_id, suggested_folder_id, suggested_folder_path, filed_folder_path")
+        .select("id, msg_key, to_text, from_name, from_email, subject, received_at, web_link, suggested_text, suggested_bucket, suggested_client_id, filed_client_id, suggested_folder_id, suggested_folder_path, filed_folder_path")
         .eq("status", "pending")
         .order("received_at", { ascending: false })
-        .returns<{ id: string; from_name: string | null; from_email: string | null; subject: string | null; received_at: string | null; web_link: string | null; suggested_text: string; suggested_bucket: "today" | "week" | "future"; suggested_client_id: string | null; filed_client_id: string | null; suggested_folder_id: string | null; suggested_folder_path: string | null; filed_folder_path: string | null }[]>(),
+        .returns<{ id: string; msg_key: string; to_text: string | null; from_name: string | null; from_email: string | null; subject: string | null; received_at: string | null; web_link: string | null; suggested_text: string; suggested_bucket: "today" | "week" | "future"; suggested_client_id: string | null; filed_client_id: string | null; suggested_folder_id: string | null; suggested_folder_path: string | null; filed_folder_path: string | null }[]>(),
       supabase.from("clients").select("id, display_name").eq("status", "active").order("display_name").returns<{ id: string; display_name: string }[]>(),
       supabase
         .from("docket_file_queue")
-        .select("id, from_name, from_email, subject, received_at, web_link, suggested_folder_id, suggested_folder_path, suggested_client_id")
+        .select("id, msg_key, to_text, from_name, from_email, subject, received_at, web_link, suggested_folder_id, suggested_folder_path, suggested_client_id")
         .eq("status", "pending")
         .order("received_at", { ascending: false })
         .limit(400)
-        .returns<{ id: string; from_name: string | null; from_email: string | null; subject: string | null; received_at: string | null; web_link: string | null; suggested_folder_id: string | null; suggested_folder_path: string | null; suggested_client_id: string | null }[]>(),
+        .returns<{ id: string; msg_key: string; to_text: string | null; from_name: string | null; from_email: string | null; subject: string | null; received_at: string | null; web_link: string | null; suggested_folder_id: string | null; suggested_folder_path: string | null; suggested_client_id: string | null }[]>(),
     ]);
     inbox = (
       <InboxPanel
         configured={!!(process.env.MS_CLIENT_ID && process.env.MS_TENANT_ID && process.env.MS_CLIENT_SECRET)}
         connection={conn ? { email: conn.ms_email, lastScanAt: conn.last_scan_at, error: conn.last_error, autoFile: conn.auto_file, backlogDone: conn.file_backlog_done } : null}
-        filing={(queue ?? []).map((q) => ({ id: q.id, fromName: q.from_name ?? q.from_email ?? "Unknown sender", subject: q.subject ?? "(no subject)", receivedAt: q.received_at, webLink: q.web_link, folder: q.suggested_folder_path ? { id: q.suggested_folder_id, path: q.suggested_folder_path } : null, clientId: q.suggested_client_id }))}
+        filing={(queue ?? []).filter((q) => !(sugg ?? []).some((s) => s.msg_key === q.msg_key)).map((q) => ({ id: q.id, toText: q.to_text ?? "", fromName: q.from_name ?? q.from_email ?? "Unknown sender", subject: q.subject ?? "(no subject)", receivedAt: q.received_at, webLink: q.web_link, folder: q.suggested_folder_path ? { id: q.suggested_folder_id, path: q.suggested_folder_path } : null, clientId: q.suggested_client_id }))}
         suggestions={(sugg ?? []).map((s) => ({
           id: s.id,
           fromName: s.from_name ?? "Unknown sender",
@@ -111,6 +111,7 @@ export default async function DocketPage({ searchParams }: { searchParams: Promi
           text: s.suggested_text,
           bucket: s.suggested_bucket,
           fromEmail: s.from_email ?? "",
+          toText: s.to_text ?? "",
           clientId: s.suggested_client_id,
           filedPath: s.filed_folder_path ?? (s.filed_client_id ? "client folder" : null),
           folder: s.suggested_folder_id && s.suggested_folder_path ? { id: s.suggested_folder_id, path: s.suggested_folder_path } : null,

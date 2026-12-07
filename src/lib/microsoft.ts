@@ -127,12 +127,15 @@ export interface MailItem {
   receivedAt: string;
   webLink: string;
   conversationId: string;
+  /** Who it was sent to (names, shortened), e.g. "Brad, Janice +2". */
+  to: string;
 }
 
 interface GraphMessage {
   id: string;
   subject?: string;
   from?: { emailAddress?: { name?: string; address?: string } };
+  toRecipients?: { emailAddress?: { name?: string; address?: string } }[];
   bodyPreview?: string;
   receivedDateTime?: string;
   webLink?: string;
@@ -140,7 +143,7 @@ interface GraphMessage {
   sentDateTime?: string;
 }
 
-const SELECT = "id,subject,from,bodyPreview,receivedDateTime,webLink,conversationId";
+const SELECT = "id,subject,from,toRecipients,bodyPreview,receivedDateTime,webLink,conversationId";
 
 function toItem(m: GraphMessage): MailItem {
   return {
@@ -152,7 +155,14 @@ function toItem(m: GraphMessage): MailItem {
     receivedAt: m.receivedDateTime ?? "",
     webLink: m.webLink ?? "",
     conversationId: m.conversationId ?? "",
+    to: toLabel(m.toRecipients),
   };
+}
+
+function toLabel(list: GraphMessage["toRecipients"]): string {
+  const names = (list ?? []).map((r) => (r.emailAddress?.name || r.emailAddress?.address || "").split("@")[0].trim()).filter(Boolean);
+  if (names.length === 0) return "";
+  return names.slice(0, 2).join(", ") + (names.length > 2 ? " +" + (names.length - 2) : "");
 }
 
 async function graph(token: string, path: string): Promise<GraphMessage[]> {

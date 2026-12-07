@@ -31,10 +31,11 @@ async function aiFolders(emails: MailItem[], folders: OutlookFolder[]): Promise<
   if (!apiKey || emails.length === 0 || folders.length === 0) return out;
   const byPath = new Map(folders.map((f) => [f.path, f]));
   const list = folders.slice(0, 500).map((f) => f.path).join("\n");
-  const lines = emails.map((e, i) => `[${i}] From: ${e.fromName} <${e.fromEmail}> | Subject: ${e.subject} | ${e.preview.slice(0, 200)}`).join("\n");
+  const lines = emails.map((e, i) => `[${i}] From: ${e.fromName} <${e.fromEmail}>${isInternalSender(e.fromEmail) ? " (STAFF)" : ""} | To: ${e.to || "?"} | Subject: ${e.subject} | ${e.preview.slice(0, 200)}`).join("\n");
   const prompt =
     "You help a Canadian bookkeeping firm owner file emails into their existing Outlook folders. " +
     "Below is the list of their folders, then emails. For each email, pick the ONE existing folder it clearly belongs in (the same client, customer or lead, judged by the sender, company name and subject). " +
+    "An email from a STAFF member is usually about a client: file it under the client it discusses (named in the subject or text), not under the staff member. " +
     "If you are not confident, use null. Never invent a folder: copy a path exactly from the list.\n\n" +
     `Folders:\n${list}\n\nEmails:\n${lines}\n\n` +
     'Return ONLY a JSON array: [{"i": <index>, "folder": "<exact folder path or null>"}]';
@@ -59,6 +60,47 @@ async function aiFolders(emails: MailItem[], folders: OutlookFolder[]): Promise<
     /* ignore a malformed answer: those emails just get no suggestion */
   }
   return out;
+}
+
+export type Sug = { folderId: string | null; path: string | null; clientId: string | null; reason: "sender" | "client" | "ai" | null; autoOk: boolean };
+
+/**
+ * Suggests a folder for each email: where this person already files that sender, else the Hub client
+ * the email is about (staff emails about a client count), else Claude matching it to their folders.
+ */
+export async function suggestFolders(token: string, staffId: string, emails: MailItem[]): Promise<{ sugs: Sug[]; folders: OutlookFolder[] }> {
+  const db = createAdminClient();
+  const folders = await listFolders(token);
+  const validIds = new Set(folders.map((f) => f.id));
+  const { data: mem } = await db
+    .from("docket_sender_folders")
+    .select("sender, folder_id, folder_path, times")
+    .eq("staff_id", staffId)
+    .returns<{ sender: string; folder_id: string; folder_path: string; times: number }[]>();
+  const bySender = new Map((mem ?? []).filter((m) => validIds.has(m.folder_id) && !isInternalSender(m.sender)).map((m) => [m.sender, m]));
+  const ix = await loadClientIndex().catch(() => null);
+
+  const sugs: Sug[] = emails.map((e) => {
+    const m = bySender.get(e.fromEmail.toLowerCase());
+    if (m) return { folderId: m.folder_id, path: m.folder_path, clientId: null, reason: "sender", autoOk: m.times >= 2 };
+    const clientId = ix ? suggestClient(ix, e.fromEmail, e.subject, e.preview) : null;
+    const client = clientId ? ix!.clients.find((c) => c.id === clientId) : null;
+    if (client) {
+      const f = customerFolder(folders, client.display_name);
+      return { folderId: f?.id ?? null, path: f?.path ?? "Inbox/Customers/" + client.display_name, clientId, reason: "client", autoOk: false };
+    }
+    return { folderId: null, path: null, clientId: null, reason: null, autoOk: false };
+  });
+
+  // Claude handles what's left, in batches of 40.
+  const open = emails.map((e, i) => ({ e, i })).filter(({ i }) => !sugs[i].reason);
+  for (let k = 0; k < open.length; k += 40) {
+    const chunk = open.slice(k, k + 40);
+    const picks = await aiFolders(chunk.map((c) => c.e), folders).catch(() => new Map<number, OutlookFolder>());
+    for (const [j, f] of picks) sugs[chunk[j].i] = { folderId: f.id, path: f.path, clientId: null, reason: "ai", autoOk: false };
+  }
+
+  return { sugs, folders };
 }
 
 export interface FilingResult {
@@ -107,36 +149,7 @@ export async function scanForFiling(staffId: string, mode: "new" | "backlog" = "
     const fresh = emails.filter((e) => !seen.has(e.id));
     if (fresh.length === 0) return { ok: true, checked: emails.length, queued: 0, autoFiled: 0, backlogDone: !!bounds.file_backlog_done || conn.file_backlog_done };
 
-    const folders = await listFolders(token);
-    const validIds = new Set(folders.map((f) => f.id));
-    const { data: mem } = await db
-      .from("docket_sender_folders")
-      .select("sender, folder_id, folder_path, times")
-      .eq("staff_id", staffId)
-      .returns<{ sender: string; folder_id: string; folder_path: string; times: number }[]>();
-    const bySender = new Map((mem ?? []).filter((m) => validIds.has(m.folder_id) && !isInternalSender(m.sender)).map((m) => [m.sender, m]));
-    const ix = await loadClientIndex().catch(() => null);
-
-    type Sug = { folderId: string | null; path: string | null; clientId: string | null; reason: "sender" | "client" | "ai" | null; autoOk: boolean };
-    const sugs: Sug[] = fresh.map((e) => {
-      const m = bySender.get(e.fromEmail.toLowerCase());
-      if (m) return { folderId: m.folder_id, path: m.folder_path, clientId: null, reason: "sender", autoOk: m.times >= 2 };
-      const clientId = ix ? suggestClient(ix, e.fromEmail, e.subject, e.preview) : null;
-      const client = clientId ? ix!.clients.find((c) => c.id === clientId) : null;
-      if (client) {
-        const f = customerFolder(folders, client.display_name);
-        return { folderId: f?.id ?? null, path: f?.path ?? "Inbox/Customers/" + client.display_name, clientId, reason: "client", autoOk: false };
-      }
-      return { folderId: null, path: null, clientId: null, reason: null, autoOk: false };
-    });
-
-    // Claude handles what's left, in batches of 40.
-    const open = fresh.map((e, i) => ({ e, i })).filter(({ i }) => !sugs[i].reason);
-    for (let k = 0; k < open.length; k += 40) {
-      const chunk = open.slice(k, k + 40);
-      const picks = await aiFolders(chunk.map((c) => c.e), folders).catch(() => new Map<number, OutlookFolder>());
-      for (const [j, f] of picks) sugs[chunk[j].i] = { folderId: f.id, path: f.path, clientId: null, reason: "ai", autoOk: false };
-    }
+    const { sugs } = await suggestFolders(token, staffId, fresh);
 
     const rows = fresh.map((e, i) => ({
       staff_id: staffId,
@@ -145,6 +158,7 @@ export async function scanForFiling(staffId: string, mode: "new" | "backlog" = "
       from_email: e.fromEmail,
       subject: e.subject,
       preview: e.preview.slice(0, 300),
+      to_text: e.to || null,
       received_at: e.receivedAt || null,
       web_link: e.webLink || null,
       suggested_folder_id: sugs[i].folderId,
