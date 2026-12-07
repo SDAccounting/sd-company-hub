@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { acceptSuggestion, addFromSearch, dismissSuggestion, disconnectOutlook, attachEmailToTask, fileAllSuggested, fileEmail, forwardFromSearch, listCloseTasks, forwardSuggestion, listMyFolders, scanFiling, scanNow, searchInbox, setAutoFile, skipQueued, type CloseTaskOption, type FileTarget, type FolderGuess } from "./inbox-actions";
+import { acceptSuggestion, addFromSearch, dismissSuggestion, disconnectOutlook, emailBody, attachEmailToTask, fileAllSuggested, fileEmail, forwardFromSearch, listCloseTasks, forwardSuggestion, listMyFolders, scanFiling, scanNow, searchInbox, setAutoFile, skipQueued, type CloseTaskOption, type FileTarget, type FolderGuess } from "./inbox-actions";
 import type { MailItem, OutlookFolder } from "@/lib/microsoft";
 import type { Bucket } from "./actions";
 
@@ -280,6 +280,7 @@ function SuggestionCard({
           Dismiss
         </button>
       </div>
+      <EmailBody id={{ suggestionId: s.id }} />
       <FileControl clients={clients} suggestedClient={s.clientId} suggestedFolder={s.folder} filed={s.filedPath} folders={folders} folderError={folderError} loadFolders={loadFolders} pending={pending} file={(target) => run(() => fileEmail({ suggestionId: s.id, target }))} />
       <AttachControl clients={clients} suggestedClient={s.clientId} pending={pending} attach={(itemId, alsoFile) => run(() => attachEmailToTask({ suggestionId: s.id, itemId, alsoFile }))} />
       {others && (
@@ -366,6 +367,7 @@ function SearchCard({
           {!others ? "Add as task" : forward ? `Give to ${toName ?? "them"} + forward` : `Give to ${toName ?? "them"}`}
         </button>
       </div>
+      <EmailBody id={{ messageId: m.id }} />
       <FileControl clients={clients} suggestedClient={m.clientId} suggestedFolder={m.folder} filed={null} folders={folders} folderError={folderError} loadFolders={loadFolders} pending={pending} file={(target) => run(() => fileEmail({ messageId: m.id, fromEmail: m.fromEmail, target }), onAdded)} />
       <AttachControl clients={clients} suggestedClient={m.clientId} pending={pending} attach={(itemId, alsoFile) => run(() => attachEmailToTask({ email: { messageId: m.id, subject: m.subject, fromName: m.fromName, fromEmail: m.fromEmail, webLink: m.webLink, receivedAt: m.receivedAt }, itemId, alsoFile }), onAdded)} />
       {others && (
@@ -375,6 +377,34 @@ function SearchCard({
             Also forward the email to {toName} from my Outlook
           </label>
           {forward && <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note (optional)" className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs" />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "Show email": reads the body from Outlook on demand, so what the email was about is visible without leaving the Docket. */
+function EmailBody({ id }: { id: { messageId?: string; suggestionId?: string; queueId?: string } }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const toggle = async () => {
+    const next = !open;
+    setOpen(next);
+    if (next && text === null) {
+      const r = await emailBody(id);
+      if (r.error) setErr(r.error);
+      else setText(r.body ?? "");
+    }
+  };
+  return (
+    <div>
+      <button onClick={toggle} className="text-xs text-slate-500 underline hover:text-slate-800">
+        {open ? "Hide email" : "Show email"}
+      </button>
+      {open && (
+        <div className="mt-1 max-h-72 overflow-y-auto whitespace-pre-wrap rounded-md border border-slate-200 bg-white p-2 text-xs text-slate-700">
+          {err ? <span className="text-red-600">{err}</span> : text === null ? "Loading…" : text}
         </div>
       )}
     </div>
@@ -748,6 +778,7 @@ function FilingRowItem({
           </button>
         </span>
       </div>
+      <EmailBody id={{ queueId: r.id }} />
       <FileControl
         clients={clients}
         suggestedClient={r.folder && !r.folder.id ? r.clientId : null}

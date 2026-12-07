@@ -216,6 +216,44 @@ export async function listMyFolders(): Promise<{ folders?: OutlookFolder[]; erro
   }
 }
 
+/** The email's text, fetched from Outlook only when someone opens the drop-down (nothing is stored). */
+export async function emailBody(opts: { messageId?: string; suggestionId?: string; queueId?: string }): Promise<{ body?: string; error?: string }> {
+  const staff = await me();
+  if (!staff) return { error: "Not signed in." };
+  const supabase = await createClient();
+  let id = opts.messageId ?? "";
+  if (opts.suggestionId) {
+    const { data } = await supabase.from("docket_suggestions").select("msg_key").eq("id", opts.suggestionId).eq("staff_id", staff.id).maybeSingle<{ msg_key: string }>();
+    id = data?.msg_key ?? "";
+  } else if (opts.queueId) {
+    const { data } = await supabase.from("docket_file_queue").select("msg_key").eq("id", opts.queueId).eq("staff_id", staff.id).maybeSingle<{ msg_key: string }>();
+    id = data?.msg_key ?? "";
+  }
+  if (!id) return { error: "Couldn't find that email." };
+  try {
+    const token = await accessTokenFor(staff.id);
+    const res = await fetch("https://graph.microsoft.com/v1.0/me/messages/" + encodeURIComponent(id) + "?$select=body", {
+      headers: { Authorization: "Bearer " + token, Prefer: 'outlook.body-content-type="text"' },
+      cache: "no-store",
+    });
+    if (res.status === 404) return { error: "That email isn't in your mailbox any more." };
+    if (!res.ok) return { error: "Outlook said " + res.status + "." };
+    const j = (await res.json()) as { body?: { content?: string } };
+    const text = (j.body?.content ?? "").replace(/
+/g, "
+").replace(/
+{3,}/g, "
+
+").trim();
+    return { body: text.length > 6000 ? text.slice(0, 6000) + "
+
+… (open the email in Outlook for the rest)" : text || "(No text in this email.)" };
+  } catch (e) {
+    const m = e instanceof Error ? e.message : "Couldn't load the email.";
+    return { error: m === "NEEDS_RECONNECT" ? RECONNECT_FILE : m };
+  }
+}
+
 export type FileTarget =
   | { kind: "folder"; id: string; path: string }
   | { kind: "client"; clientId: string }
