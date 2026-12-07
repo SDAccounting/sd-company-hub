@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getStaffAccess } from "@/lib/access";
 import { accessTokenFor, clientFolderId, createSubfolder, forwardMail, listFolders, moveMail, searchMail, type MailItem, type OutlookFolder } from "@/lib/microsoft";
 import { closeMonthDate, formatMonthLabel } from "@/lib/close-tracker";
+import { scanForFiling } from "@/lib/docket-filing";
 import { learnSender, loadClientIndex, suggestClient } from "@/lib/email-client-match";
 import { scanInbox } from "@/lib/docket-inbox";
 import type { Bucket } from "./actions";
@@ -225,7 +226,7 @@ export type FileTarget =
  * client's folder (inside Inbox/Customers), or a new sub-folder. Remembers where each sender goes.
  * suggestionId is set when the email came from the daily scan.
  */
-export async function fileEmail(opts: { messageId?: string; fromEmail?: string; suggestionId?: string; target: FileTarget }): Promise<{ error?: string; message?: string; webLink?: string }> {
+export async function fileEmail(opts: { messageId?: string; fromEmail?: string; suggestionId?: string; queueId?: string; target: FileTarget }): Promise<{ error?: string; message?: string; webLink?: string }> {
   const staff = await me();
   if (!staff) return { error: "Not signed in." };
   const supabase = await createClient();
@@ -237,6 +238,12 @@ export async function fileEmail(opts: { messageId?: string; fromEmail?: string; 
     if (!sg) return { error: "That suggestion is gone." };
     messageId = sg.msg_key;
     fromEmail = sg.from_email ?? "";
+  }
+  if (opts.queueId) {
+    const { data: q } = await supabase.from("docket_file_queue").select("msg_key, from_email").eq("id", opts.queueId).eq("staff_id", staff.id).maybeSingle<{ msg_key: string; from_email: string | null }>();
+    if (!q) return { error: "That email is no longer in the filing list." };
+    messageId = q.msg_key;
+    fromEmail = q.from_email ?? "";
   }
   if (!messageId) return { error: "No email to file." };
 
@@ -275,6 +282,9 @@ export async function fileEmail(opts: { messageId?: string; fromEmail?: string; 
       await db.from("docket_sender_folders").upsert({ staff_id: staff.id, sender: email, folder_id: folderId, folder_path: path, times: prev && prev.folder_id === folderId ? prev.times + 1 : 1, updated_at: new Date().toISOString() });
     }
     if (clientId) await learnSender(fromEmail, clientId);
+    if (opts.queueId) {
+      await supabase.from("docket_file_queue").update({ status: "filed", filed_path: path, filed_at: new Date().toISOString() }).eq("id", opts.queueId).eq("staff_id", staff.id);
+    }
     if (opts.suggestionId) {
       await supabase
         .from("docket_suggestions")
@@ -378,4 +388,71 @@ export async function attachEmailToTask(opts: {
   revalidatePath("/docket");
   if (clientId) revalidatePath("/close-tracker/" + clientId);
   return { message: "Attached to “" + item.title + "”." + filedNote };
+}
+
+/** Brings emails from the Inbox into the filing list with suggested folders. */
+export async function scanFiling(mode: "new" | "backlog"): Promise<{ message: string; error?: string }> {
+  const staff = await me();
+  if (!staff) return { message: "", error: "Not signed in." };
+  const r = await scanForFiling(staff.id, mode);
+  revalidatePath("/docket");
+  if (!r.ok) return { message: "", error: r.error ?? "The scan failed." };
+  if (r.checked === 0) return { message: mode === "backlog" ? "You're at the start of your Inbox: nothing older to bring in." : "Nothing new in your Inbox since the last scan." };
+  const parts = [`Checked ${r.checked} emails, ${r.queued} added to the filing list`];
+  if (r.autoFiled > 0) parts.push(`${r.autoFiled} filed automatically`);
+  if (mode === "backlog" && !r.backlogDone) parts.push("press again for older ones");
+  return { message: parts.join(", ") + "." };
+}
+
+/** Files every pending email that has a suggested folder (up to 40 at a time). */
+export async function fileAllSuggested(): Promise<{ message?: string; error?: string }> {
+  const staff = await me();
+  if (!staff) return { error: "Not signed in." };
+  const supabase = await createClient();
+  const { data: rows } = await supabase
+    .from("docket_file_queue")
+    .select("id, suggested_folder_id, suggested_folder_path, suggested_client_id")
+    .eq("staff_id", staff.id)
+    .eq("status", "pending")
+    .not("suggested_folder_path", "is", null)
+    .order("received_at", { ascending: false })
+    .limit(40)
+    .returns<{ id: string; suggested_folder_id: string | null; suggested_folder_path: string; suggested_client_id: string | null }[]>();
+  let filed = 0;
+  let firstError = "";
+  for (const r of rows ?? []) {
+    const target: FileTarget | null = r.suggested_folder_id
+      ? { kind: "folder", id: r.suggested_folder_id, path: r.suggested_folder_path }
+      : r.suggested_client_id
+        ? { kind: "client", clientId: r.suggested_client_id }
+        : null;
+    if (!target) continue;
+    const res = await fileEmail({ queueId: r.id, target });
+    if (res.error) {
+      firstError ||= res.error;
+      if (res.error.includes("permission")) break;
+    } else filed++;
+  }
+  revalidatePath("/docket");
+  const { count } = await supabase.from("docket_file_queue").select("id", { count: "exact", head: true }).eq("staff_id", staff.id).eq("status", "pending").not("suggested_folder_path", "is", null);
+  if (filed === 0 && firstError) return { error: firstError };
+  return { message: `Filed ${filed} email${filed === 1 ? "" : "s"}.${(count ?? 0) > 0 ? ` ${count} more with suggestions: press again.` : ""}${firstError ? " Some could not be filed: " + firstError : ""}` };
+}
+
+export async function skipQueued(id: string): Promise<{ error?: string }> {
+  const staff = await me();
+  if (!staff) return { error: "Not signed in." };
+  const supabase = await createClient();
+  const { error } = await supabase.from("docket_file_queue").update({ status: "skipped" }).eq("id", id).eq("staff_id", staff.id);
+  if (error) return { error: error.message };
+  revalidatePath("/docket");
+  return {};
+}
+
+export async function setAutoFile(on: boolean): Promise<{ error?: string }> {
+  const staff = await me();
+  if (!staff) return { error: "Not signed in." };
+  await createAdminClient().from("docket_ms_connections").update({ auto_file: on }).eq("staff_id", staff.id);
+  revalidatePath("/docket");
+  return {};
 }

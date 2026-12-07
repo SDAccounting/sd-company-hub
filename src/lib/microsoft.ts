@@ -296,3 +296,10 @@ export async function listFolders(token: string): Promise<OutlookFolder[]> {
 export async function createSubfolder(token: string, parentId: string, name: string): Promise<string> {
   return ensureFolder(token, `/me/mailFolders/${parentId}`, name.trim().slice(0, 120));
 }
+
+/** A page of Inbox messages, newest first, optionally narrowed by a receivedDateTime filter. */
+export async function inboxPage(token: string, filter: string | null, top = 100): Promise<MailItem[]> {
+  const f = filter ? `$filter=${encodeURIComponent(filter)}&` : "";
+  const rows = await graph(token, `/me/mailFolders/inbox/messages?${f}$orderby=receivedDateTime desc&$top=${top}&$select=${SELECT}`);
+  return rows.map(toItem);
+}

@@ -6,6 +6,7 @@ import { InboxPanel } from "./inbox-panel";
 import { closeItemsFor } from "@/lib/close-daily";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 interface Row {
   id: string;
@@ -75,12 +76,12 @@ export default async function DocketPage({ searchParams }: { searchParams: Promi
   // Inbox suggestions are private to each person, so they only load on your own board.
   let inbox: React.ReactNode = null;
   if (viewingId === access.staff.id) {
-    const [{ data: conn }, { data: sugg }, { data: clientRows }] = await Promise.all([
+    const [{ data: conn }, { data: sugg }, { data: clientRows }, { data: queue }] = await Promise.all([
       createAdminClient()
         .from("docket_ms_connections")
-        .select("ms_email, last_scan_at, last_error")
+        .select("ms_email, last_scan_at, last_error, auto_file, file_backlog_done")
         .eq("staff_id", viewingId)
-        .maybeSingle<{ ms_email: string | null; last_scan_at: string | null; last_error: string | null }>(),
+        .maybeSingle<{ ms_email: string | null; last_scan_at: string | null; last_error: string | null; auto_file: boolean; file_backlog_done: boolean }>(),
       supabase
         .from("docket_suggestions")
         .select("id, from_name, from_email, subject, received_at, web_link, suggested_text, suggested_bucket, suggested_client_id, filed_client_id, suggested_folder_id, suggested_folder_path, filed_folder_path")
@@ -88,11 +89,19 @@ export default async function DocketPage({ searchParams }: { searchParams: Promi
         .order("received_at", { ascending: false })
         .returns<{ id: string; from_name: string | null; from_email: string | null; subject: string | null; received_at: string | null; web_link: string | null; suggested_text: string; suggested_bucket: "today" | "week" | "future"; suggested_client_id: string | null; filed_client_id: string | null; suggested_folder_id: string | null; suggested_folder_path: string | null; filed_folder_path: string | null }[]>(),
       supabase.from("clients").select("id, display_name").eq("status", "active").order("display_name").returns<{ id: string; display_name: string }[]>(),
+      supabase
+        .from("docket_file_queue")
+        .select("id, from_name, from_email, subject, received_at, web_link, suggested_folder_id, suggested_folder_path, suggested_client_id")
+        .eq("status", "pending")
+        .order("received_at", { ascending: false })
+        .limit(400)
+        .returns<{ id: string; from_name: string | null; from_email: string | null; subject: string | null; received_at: string | null; web_link: string | null; suggested_folder_id: string | null; suggested_folder_path: string | null; suggested_client_id: string | null }[]>(),
     ]);
     inbox = (
       <InboxPanel
         configured={!!(process.env.MS_CLIENT_ID && process.env.MS_TENANT_ID && process.env.MS_CLIENT_SECRET)}
-        connection={conn ? { email: conn.ms_email, lastScanAt: conn.last_scan_at, error: conn.last_error } : null}
+        connection={conn ? { email: conn.ms_email, lastScanAt: conn.last_scan_at, error: conn.last_error, autoFile: conn.auto_file, backlogDone: conn.file_backlog_done } : null}
+        filing={(queue ?? []).map((q) => ({ id: q.id, fromName: q.from_name ?? q.from_email ?? "Unknown sender", subject: q.subject ?? "(no subject)", receivedAt: q.received_at, webLink: q.web_link, folder: q.suggested_folder_path ? { id: q.suggested_folder_id, path: q.suggested_folder_path } : null, clientId: q.suggested_client_id }))}
         suggestions={(sugg ?? []).map((s) => ({
           id: s.id,
           fromName: s.from_name ?? "Unknown sender",

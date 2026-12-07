@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { acceptSuggestion, addFromSearch, dismissSuggestion, disconnectOutlook, attachEmailToTask, fileEmail, forwardFromSearch, listCloseTasks, forwardSuggestion, listMyFolders, scanNow, searchInbox, type CloseTaskOption, type FileTarget, type FolderGuess } from "./inbox-actions";
+import { acceptSuggestion, addFromSearch, dismissSuggestion, disconnectOutlook, attachEmailToTask, fileAllSuggested, fileEmail, forwardFromSearch, listCloseTasks, forwardSuggestion, listMyFolders, scanFiling, scanNow, searchInbox, setAutoFile, skipQueued, type CloseTaskOption, type FileTarget, type FolderGuess } from "./inbox-actions";
 import type { MailItem, OutlookFolder } from "@/lib/microsoft";
 import type { Bucket } from "./actions";
 
@@ -24,6 +24,18 @@ export interface Connection {
   email: string | null;
   lastScanAt: string | null;
   error: string | null;
+  autoFile: boolean;
+  backlogDone: boolean;
+}
+
+export interface FilingRow {
+  id: string;
+  fromName: string;
+  subject: string;
+  receivedAt: string | null;
+  webLink: string | null;
+  folder: { id: string | null; path: string } | null;
+  clientId: string | null;
 }
 
 const BUCKETS: Bucket[] = ["today", "week", "future"];
@@ -38,7 +50,9 @@ export function InboxPanel({
   people,
   meId,
   clients,
+  filing,
 }: {
+  filing: FilingRow[];
   people: { id: string; name: string }[];
   clients: { id: string; name: string }[];
   meId: string;
@@ -180,6 +194,8 @@ export function InboxPanel({
           ))}
         </div>
       </details>
+
+      <FilingPanel rows={filing} connection={connection} clients={clients} folders={folders} folderError={folderError} loadFolders={loadFolders} pending={pending} run={run} />
     </div>
   );
 }
@@ -577,5 +593,144 @@ function AttachControl({ clients, suggestedClient, pending, attach }: { clients:
         </div>
       )}
     </div>
+  );
+}
+
+/** The whole Inbox, brought in with a suggested folder for each email. */
+function FilingPanel({
+  rows,
+  connection,
+  clients,
+  folders,
+  folderError,
+  loadFolders,
+  pending,
+  run,
+}: {
+  rows: FilingRow[];
+  connection: Connection;
+  clients: { id: string; name: string }[];
+  folders: OutlookFolder[] | null;
+  folderError: string | null;
+  loadFolders: () => Promise<void>;
+  pending: boolean;
+  run: (fn: () => Promise<{ error?: string } | { message: string }>, onOk?: () => void) => void;
+}) {
+  const withSug = rows.filter((r) => r.folder);
+  const without = rows.filter((r) => !r.folder);
+  const [showNone, setShowNone] = useState(false);
+  const scan = (mode: "new" | "backlog") =>
+    run(async () => {
+      const r = await scanFiling(mode);
+      return r.error ? { error: r.error } : { message: r.message };
+    });
+
+  return (
+    <details open={rows.length > 0} className="rounded-xl border border-slate-200 bg-white p-4">
+      <summary className="flex cursor-pointer flex-wrap items-center gap-3 text-sm font-semibold text-slate-900">
+        File your inbox
+        <span className="rounded-full bg-slate-900 px-2 py-0.5 font-mono text-xs text-white">{rows.length}</span>
+        <span className="text-xs font-normal text-slate-400">every email in your Inbox, with a suggested folder</span>
+      </summary>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button disabled={pending} onClick={() => scan("new")} className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
+          {pending ? "Working…" : "Scan for new mail"}
+        </button>
+        <button disabled={pending || connection.backlogDone} onClick={() => scan("backlog")} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50" title="Brings in the next 100 older emails still in your Inbox">
+          {connection.backlogDone ? "Whole Inbox brought in" : "Bring in older emails"}
+        </button>
+        {withSug.length > 0 && (
+          <button
+            disabled={pending}
+            onClick={() => confirm("File " + Math.min(40, withSug.length) + " emails into their suggested folders now? They move out of your Inbox.") && run(fileAllSuggested)}
+            className="rounded-lg border border-emerald-700 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50"
+          >
+            📁 File all {withSug.length} suggestions
+          </button>
+        )}
+        <label className="ml-auto flex items-center gap-2 text-xs text-slate-500" title="New mail from a sender you've already filed to the same folder twice is moved there for you, with no click.">
+          <input type="checkbox" checked={connection.autoFile} onChange={(e) => run(() => setAutoFile(e.target.checked))} className="h-3.5 w-3.5 accent-emerald-700" />
+          Auto-file senders I&apos;ve filed twice
+        </label>
+      </div>
+
+      {rows.length === 0 && <p className="mt-3 text-xs text-slate-400">Nothing waiting. Press Scan for new mail, or Bring in older emails to work through what&apos;s already in your Inbox.</p>}
+
+      <ul className="mt-3 divide-y divide-slate-100">
+        {withSug.slice(0, 60).map((r) => (
+          <FilingRowItem key={r.id} r={r} clients={clients} folders={folders} folderError={folderError} loadFolders={loadFolders} pending={pending} run={run} />
+        ))}
+      </ul>
+      {withSug.length > 60 && <p className="mt-2 text-xs text-slate-400">Showing 60 of {withSug.length}. File these and the next ones appear.</p>}
+
+      {without.length > 0 && (
+        <div className="mt-3">
+          <button onClick={() => setShowNone((v) => !v)} className="text-xs font-medium text-slate-600 underline">
+            {showNone ? "Hide" : "Show"} {without.length} email{without.length === 1 ? "" : "s"} with no suggestion
+          </button>
+          {showNone && (
+            <ul className="mt-2 divide-y divide-slate-100">
+              {without.slice(0, 60).map((r) => (
+                <FilingRowItem key={r.id} r={r} clients={clients} folders={folders} folderError={folderError} loadFolders={loadFolders} pending={pending} run={run} />
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </details>
+  );
+}
+
+function FilingRowItem({
+  r,
+  clients,
+  folders,
+  folderError,
+  loadFolders,
+  pending,
+  run,
+}: {
+  r: FilingRow;
+  clients: { id: string; name: string }[];
+  folders: OutlookFolder[] | null;
+  folderError: string | null;
+  loadFolders: () => Promise<void>;
+  pending: boolean;
+  run: (fn: () => Promise<{ error?: string } | { message: string }>, onOk?: () => void) => void;
+}) {
+  return (
+    <li className="space-y-1 py-2">
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="min-w-0 truncate text-sm text-slate-900">
+          <span className="font-semibold">{r.fromName}</span>
+          <span className="text-slate-400"> · </span>
+          {r.webLink ? (
+            <a href={r.webLink} target="_blank" rel="noopener noreferrer" className="hover:underline">
+              {r.subject}
+            </a>
+          ) : (
+            r.subject
+          )}
+        </p>
+        <span className="flex shrink-0 items-center gap-3 text-xs text-slate-400">
+          {fmt(r.receivedAt)}
+          <button disabled={pending} onClick={() => run(async () => skipQueued(r.id))} className="hover:text-slate-700" title="Leave it in the Inbox and remove it from this list">
+            Skip
+          </button>
+        </span>
+      </div>
+      <FileControl
+        clients={clients}
+        suggestedClient={r.folder && !r.folder.id ? r.clientId : null}
+        suggestedFolder={r.folder && r.folder.id ? { id: r.folder.id, path: r.folder.path } : null}
+        filed={null}
+        folders={folders}
+        folderError={folderError}
+        loadFolders={loadFolders}
+        pending={pending}
+        file={(target) => run(() => fileEmail({ queueId: r.id, target }))}
+      />
+    </li>
   );
 }

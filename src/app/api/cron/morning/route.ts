@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { scanInbox } from "@/lib/docket-inbox";
+import { scanForFiling } from "@/lib/docket-filing";
 import { buildReminders, sendResend } from "@/lib/remit-reminders";
 
 // The weekday morning job: everyone's Docket inbox check, then the remittance
@@ -30,7 +31,10 @@ export async function GET(request: Request) {
   const db = createAdminClient();
   const { data: people } = await db.from("docket_ms_connections").select("staff_id").returns<{ staff_id: string }[]>();
   const scans = [];
-  for (const p of people ?? []) scans.push({ staffId: p.staff_id, ...(await scanInbox(p.staff_id)) });
+  for (const p of people ?? []) {
+    scans.push({ staffId: p.staff_id, ...(await scanInbox(p.staff_id)) });
+    await scanForFiling(p.staff_id, "new").catch(() => null);
+  }
 
   // 2. Remittance reminder emails.
   const reminders: { to: string; items: number; sent: boolean; error?: string }[] = [];

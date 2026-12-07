@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { scanInbox } from "@/lib/docket-inbox";
+import { scanForFiling } from "@/lib/docket-filing";
 
 // Every weekday morning: check each connected person's inbox for emails that
 // are waiting on them. Vercel Cron calls this with the CRON_SECRET (vercel.json).
@@ -20,6 +21,7 @@ export async function GET(request: Request) {
   for (const p of people ?? []) {
     const r = await scanInbox(p.staff_id);
     results.push({ staffId: p.staff_id, ...r });
+    await scanForFiling(p.staff_id, "new").catch(() => null);
   }
   return NextResponse.json({ ok: true, scanned: results.length, results });
 }
