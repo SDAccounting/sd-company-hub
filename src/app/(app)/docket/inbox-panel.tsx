@@ -399,6 +399,14 @@ function FileControl({
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const hit = (text: string) => words.every((w) => text.toLowerCase().includes(w));
   const folderHits = (folders ?? []).filter((f) => hit(f.path)).slice(0, 12);
+  const key = (x: string) => x.toLowerCase().normalize("NFD").split("&").join(" and ").replace(/[^a-z0-9]+/g, " ").trim();
+  // Where a client's mail would go: the matching folder already inside Inbox/Customers, else a new one there (same rule the server uses).
+  const customerPath = (name: string) => {
+    const want = key(name);
+    const kids = (folders ?? []).filter((f) => f.path.startsWith("Inbox/Customers/") && f.path.split("/").length === 3).map((f) => f.path);
+    const hit = kids.find((k) => key(k.split("/")[2]) === want) ?? kids.find((k) => { const n = key(k.split("/")[2]); return n.length >= 5 && want.length >= 5 && (n.includes(want) || want.includes(n)); });
+    return hit ? { path: hit, isNew: false } : { path: "Inbox/Customers/" + name, isNew: true };
+  };
   const clientHits = q.trim() ? clients.filter((c) => hit(c.name)).slice(0, 4) : [];
   const guessParent = (folders ?? []).find((f) => /(^|\/)leads$/i.test(f.path)) ?? (folders ?? []).find((f) => f.path === "Inbox");
   const parent = (folders ?? []).find((f) => f.id === parentId) ?? guessParent;
@@ -448,8 +456,8 @@ function FileControl({
               </button>
             ))}
             {clientHits.map((c) => (
-              <button key={c.id} onClick={() => pick("Inbox/Customers/" + c.name, { kind: "client", clientId: c.id })} className="block w-full truncate rounded px-2 py-1 text-left text-xs hover:bg-emerald-50">
-                👤 Client folder: {c.name}
+              <button key={c.id} onClick={() => pick(customerPath(c.name).path, { kind: "client", clientId: c.id })} className="block w-full truncate rounded px-2 py-1 text-left text-xs hover:bg-emerald-50" title="Files the email and links the sender to this Hub client">
+                👤 {c.name} (Hub client) → {customerPath(c.name).path}{customerPath(c.name).isNew ? " (new folder)" : ""}
               </button>
             ))}
             {folders && folderHits.length === 0 && clientHits.length === 0 && <p className="px-2 py-1 text-xs text-slate-400">No folder matches.</p>}
