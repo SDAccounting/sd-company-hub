@@ -32,6 +32,13 @@ export default async function ClientTasksPage({ params }: { params: Promise<{ cl
           close when it&apos;s started, so changes show up from the next close. To change this month&apos;s close only,
           edit it on the close page.
         </p>
+        <p className="mt-2 text-sm text-slate-500">
+          Not every task on the close is listed here. The &ldquo;Fetch … statement&rdquo; and &ldquo;Reconcile …&rdquo; tasks are made automatically, one pair for each account on the{" "}
+          <Link href={`/clients/${clientId}`} className="underline hover:text-slate-800">
+            client&apos;s page
+          </Link>
+          , so change those there. The rest come from the master template.
+        </p>
       </div>
       <TaskManager scope={{ kind: "extra", clientId }} tasks={tasks ?? []} schedulable people={await staffPeople(supabase)} />
     </div>
