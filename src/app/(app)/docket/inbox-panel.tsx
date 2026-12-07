@@ -463,7 +463,7 @@ function FileControl({
         </button>
         <button
           disabled={pending}
-          onClick={() => confirm("Move this email to Deleted Items? You can still restore it from there.") && file({ kind: "folder", id: "deleteditems", path: "Deleted Items" })}
+          onClick={() => file({ kind: "folder", id: "deleteditems", path: "Deleted Items" })}
           className="ml-auto text-xs text-slate-400 hover:text-red-600 disabled:opacity-40"
           title="Moves the email to Deleted Items in Outlook and clears it from the Docket"
         >
