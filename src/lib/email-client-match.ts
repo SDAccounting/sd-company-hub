@@ -12,6 +12,11 @@ const STOP = new Set(["inc", "ltd", "limited", "corp", "corporation", "co", "the
 const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
 const words = (s: string) => norm(s).split(" ").filter((w) => w && !STOP.has(w));
 
+// Mail from the firm itself (staff, the Docket's own notices) is about many clients, so a sender or
+// domain match tells us nothing: never learn from it or suggest from it.
+const INTERNAL = new Set(["sdaccounting.ca", ...(process.env.INTERNAL_EMAIL_DOMAINS ?? "").toLowerCase().split(",").map((d) => d.trim()).filter(Boolean)]);
+export const isInternalSender = (email: string) => INTERNAL.has((email.toLowerCase().split("@")[1] ?? "").trim());
+
 interface ClientRow { id: string; display_name: string; email: string | null }
 
 export interface ClientIndex {
@@ -47,9 +52,10 @@ export async function loadClientIndex(): Promise<ClientIndex> {
 export function suggestClient(ix: ClientIndex, fromEmail: string, subject: string, preview: string): string | null {
   const email = fromEmail.toLowerCase();
   const domain = email.split("@")[1] ?? "";
-  const learned = ix.sender.get(email) ?? (domain && !WEBMAIL.has(domain) ? ix.sender.get(`@${domain}`) : undefined);
+  const internal = isInternalSender(email);
+  const learned = internal ? undefined : ix.sender.get(email) ?? (domain && !WEBMAIL.has(domain) ? ix.sender.get(`@${domain}`) : undefined);
   if (learned) return learned;
-  const direct = ix.byEmail.get(email) ?? (domain ? ix.byDomain.get(domain) : null);
+  const direct = internal ? null : (ix.byEmail.get(email) ?? (domain ? ix.byDomain.get(domain) : null));
   if (direct) return direct;
 
   // Client name in the subject or the start of the message.
@@ -71,7 +77,7 @@ export function suggestClient(ix: ClientIndex, fromEmail: string, subject: strin
 /** Remembers that mail from this sender belongs to this client. */
 export async function learnSender(fromEmail: string, clientId: string): Promise<void> {
   const email = fromEmail.toLowerCase();
-  if (!email.includes("@")) return;
+  if (!email.includes("@") || isInternalSender(email)) return;
   const db = createAdminClient();
   const domain = email.split("@")[1];
   const keys = [email];

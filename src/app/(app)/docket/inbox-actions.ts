@@ -7,7 +7,7 @@ import { getStaffAccess } from "@/lib/access";
 import { accessTokenFor, clientFolderId, createSubfolder, forwardMail, listFolders, moveMail, searchMail, type MailItem, type OutlookFolder } from "@/lib/microsoft";
 import { closeMonthDate, formatMonthLabel } from "@/lib/close-tracker";
 import { scanForFiling } from "@/lib/docket-filing";
-import { learnSender, loadClientIndex, suggestClient } from "@/lib/email-client-match";
+import { isInternalSender, learnSender, loadClientIndex, suggestClient } from "@/lib/email-client-match";
 import { scanInbox } from "@/lib/docket-inbox";
 import type { Bucket } from "./actions";
 
@@ -194,7 +194,7 @@ export async function forwardFromSearch(item: { messageId: string; toId: string;
 
 /** Where this person last filed mail from each sender (sender -> folder). */
 export async function senderFolders(staffId: string, emails: string[]): Promise<Map<string, { id: string; path: string }>> {
-  const list = [...new Set(emails.map((e) => e.toLowerCase()).filter(Boolean))];
+  const list = [...new Set(emails.map((e) => e.toLowerCase()).filter((e) => e && !isInternalSender(e)))];
   const out = new Map<string, { id: string; path: string }>();
   if (!list.length) return out;
   const { data } = await createAdminClient().from("docket_sender_folders").select("sender, folder_id, folder_path").eq("staff_id", staffId).in("sender", list).returns<{ sender: string; folder_id: string; folder_path: string }[]>();
@@ -277,7 +277,7 @@ export async function fileEmail(opts: { messageId?: string; fromEmail?: string; 
     if (moved.error) return { error: moved.error };
 
     const email = fromEmail.toLowerCase();
-    if (email.includes("@")) {
+    if (email.includes("@") && !isInternalSender(email)) {
       const { data: prev } = await db.from("docket_sender_folders").select("folder_id, times").eq("staff_id", staff.id).eq("sender", email).maybeSingle<{ folder_id: string; times: number }>();
       await db.from("docket_sender_folders").upsert({ staff_id: staff.id, sender: email, folder_id: folderId, folder_path: path, times: prev && prev.folder_id === folderId ? prev.times + 1 : 1, updated_at: new Date().toISOString() });
     }

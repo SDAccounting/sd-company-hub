@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { accessTokenFor, inboxPage, listFolders, moveMail, type MailItem, type OutlookFolder } from "@/lib/microsoft";
-import { loadClientIndex, suggestClient } from "@/lib/email-client-match";
+import { isInternalSender, loadClientIndex, suggestClient } from "@/lib/email-client-match";
 
 // The filing scan: brings emails from the Inbox into the filing queue with a suggested folder.
 //   "new"     = everything that arrived since the last scan
@@ -114,7 +114,7 @@ export async function scanForFiling(staffId: string, mode: "new" | "backlog" = "
       .select("sender, folder_id, folder_path, times")
       .eq("staff_id", staffId)
       .returns<{ sender: string; folder_id: string; folder_path: string; times: number }[]>();
-    const bySender = new Map((mem ?? []).filter((m) => validIds.has(m.folder_id)).map((m) => [m.sender, m]));
+    const bySender = new Map((mem ?? []).filter((m) => validIds.has(m.folder_id) && !isInternalSender(m.sender)).map((m) => [m.sender, m]));
     const ix = await loadClientIndex().catch(() => null);
 
     type Sug = { folderId: string | null; path: string | null; clientId: string | null; reason: "sender" | "client" | "ai" | null; autoOk: boolean };

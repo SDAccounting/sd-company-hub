@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { accessTokenFor, inboxSince, sentSince, type MailItem } from "@/lib/microsoft";
-import { loadClientIndex, suggestClient } from "@/lib/email-client-match";
+import { isInternalSender, loadClientIndex, suggestClient } from "@/lib/email-client-match";
 
 // The Docket's inbox scan: read what arrived, ask Claude which emails are
 // waiting on the person, and store those as suggestions they can accept.
@@ -88,7 +88,7 @@ export async function scanInbox(staffId: string, force = false): Promise<ScanRes
       const picks = await triage(fresh);
       const ix = await loadClientIndex().catch(() => null);
       const { data: mem } = await db.from("docket_sender_folders").select("sender, folder_id, folder_path").eq("staff_id", staffId).returns<{ sender: string; folder_id: string; folder_path: string }[]>();
-      const folderOf = new Map((mem ?? []).map((m) => [m.sender, m]));
+      const folderOf = new Map((mem ?? []).filter((m) => !isInternalSender(m.sender)).map((m) => [m.sender, m]));
       const rows = picks
         .filter((p) => fresh[p.i] && typeof p.task === "string" && p.task.trim())
         .map((p) => {
