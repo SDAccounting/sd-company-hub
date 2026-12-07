@@ -222,7 +222,7 @@ export type FileTarget =
 
 /**
  * Moves an email into an Outlook folder in the person's own mailbox: an existing folder, a
- * client's folder (Inbox/Clients/<client>), or a new sub-folder. Remembers where each sender goes.
+ * client's folder (inside Inbox/Customers), or a new sub-folder. Remembers where each sender goes.
  * suggestionId is set when the email came from the daily scan.
  */
 export async function fileEmail(opts: { messageId?: string; fromEmail?: string; suggestionId?: string; target: FileTarget }): Promise<{ error?: string; message?: string; webLink?: string }> {
@@ -260,25 +260,12 @@ export async function fileEmail(opts: { messageId?: string; fromEmail?: string; 
       const { data: client } = await supabase.from("clients").select("id, display_name").eq("id", t.clientId).maybeSingle<{ id: string; display_name: string }>();
       if (!client) return { error: "Pick a client to file it under." };
       clientId = client.id;
-      path = "Inbox/Clients/" + client.display_name;
-      const { data: cached } = await db.from("docket_client_folders").select("folder_id").eq("staff_id", staff.id).eq("client_id", client.id).maybeSingle<{ folder_id: string }>();
-      folderId = cached?.folder_id ?? "";
-      if (!folderId) {
-        folderId = await clientFolderId(token, client.display_name);
-        await db.from("docket_client_folders").upsert({ staff_id: staff.id, client_id: client.id, folder_id: folderId });
-      }
+      const f = await clientFolderId(token, client.display_name);
+      folderId = f.id;
+      path = f.path;
     }
 
-    let moved = await moveMail(token, messageId, folderId);
-    // A cached client folder the person deleted or renamed in Outlook: rebuild it once.
-    if (t.kind === "client" && moved.error && moved.error !== "NEEDS_RECONNECT") {
-      const { data: c } = await supabase.from("clients").select("display_name").eq("id", t.clientId).maybeSingle<{ display_name: string }>();
-      if (c) {
-        folderId = await clientFolderId(token, c.display_name);
-        await db.from("docket_client_folders").upsert({ staff_id: staff.id, client_id: t.clientId, folder_id: folderId });
-        moved = await moveMail(token, messageId, folderId);
-      }
-    }
+    const moved = await moveMail(token, messageId, folderId);
     if (moved.error === "NEEDS_RECONNECT") return { error: RECONNECT_FILE };
     if (moved.error) return { error: moved.error };
 

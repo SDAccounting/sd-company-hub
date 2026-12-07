@@ -238,10 +238,26 @@ export async function ensureFolder(token: string, parentPath: string, name: stri
   return made.json.id;
 }
 
-/** The id of Inbox > Clients > <clientName>, created if needed. */
-export async function clientFolderId(token: string, clientName: string): Promise<string> {
-  const clients = await ensureFolder(token, "/me/mailFolders/inbox", "Clients");
-  return ensureFolder(token, `/me/mailFolders/${clients}`, clientName.slice(0, 120));
+const folderKey = (x: string) => x.toLowerCase().normalize("NFD").split("&").join(" and ").replace(/[^a-z0-9]+/g, " ").trim();
+
+/**
+ * The client's folder inside the person's existing Inbox/Customers folder: matched by name against the
+ * folders already there, and created only when none fits. (No separate "Clients" tree.)
+ */
+export async function clientFolderId(token: string, clientName: string): Promise<{ id: string; path: string }> {
+  const customers = await ensureFolder(token, "/me/mailFolders/inbox", "Customers");
+  const kids = await graphJson<{ value?: { id: string; displayName: string }[] }>(token, "GET", `/me/mailFolders/${customers}/childFolders?$top=250&$select=id,displayName`);
+  const list = kids.json?.value ?? [];
+  const want = folderKey(clientName);
+  const hit =
+    list.find((f) => folderKey(f.displayName) === want) ??
+    list.find((f) => {
+      const n = folderKey(f.displayName);
+      return n.length >= 5 && want.length >= 5 && (n.includes(want) || want.includes(n));
+    });
+  if (hit) return { id: hit.id, path: "Inbox/Customers/" + hit.displayName };
+  const id = await ensureFolder(token, `/me/mailFolders/${customers}`, clientName.slice(0, 120));
+  return { id, path: "Inbox/Customers/" + clientName };
 }
 
 /** Moves an email to a folder. Returns the new message id and link, or an error message ("NEEDS_RECONNECT" when permission is missing). */

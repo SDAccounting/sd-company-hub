@@ -62,11 +62,14 @@ export function InboxPanel({
   };
   const [searching, setSearching] = useState(false);
 
-  const run = (fn: () => Promise<{ error?: string } | { message: string }>) =>
+  const run = (fn: () => Promise<{ error?: string } | { message: string }>, onOk?: () => void) =>
     startTransition(async () => {
       const r = await fn();
       if ("error" in r && r.error) setMessage(r.error);
-      else if ("message" in r) setMessage(r.message);
+      else {
+        if ("message" in r) setMessage(r.message);
+        onOk?.();
+      }
       router.refresh();
     });
 
@@ -98,6 +101,14 @@ export function InboxPanel({
 
   return (
     <div className="space-y-3">
+      {message && (
+        <div className="flex items-start justify-between gap-3 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm text-slate-800">
+          <span>{message}</span>
+          <button onClick={() => setMessage(null)} className="text-xs text-slate-400 hover:text-slate-700">
+            Dismiss
+          </button>
+        </div>
+      )}
       <details open={suggestions.length > 0} className="rounded-xl border border-slate-200 bg-white p-4">
         <summary className="flex cursor-pointer flex-wrap items-center gap-3 text-sm font-semibold text-slate-900">
           From your inbox
@@ -114,7 +125,6 @@ export function InboxPanel({
           </span>
         </summary>
 
-        {message && <p className="mt-2 text-xs text-slate-600">{message}</p>}
         {connection.error && <p className="mt-2 text-xs text-red-600">Last check failed: {connection.error}. If it keeps happening, reconnect Outlook below.</p>}
 
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
@@ -283,7 +293,7 @@ function SearchCard({
   folders: OutlookFolder[] | null;
   folderError: string | null;
   loadFolders: () => Promise<void>;
-  run: (fn: () => Promise<{ error?: string }>) => void;
+  run: (fn: () => Promise<{ error?: string }>, onOk?: () => void) => void;
   pending: boolean;
   people: { id: string; name: string }[];
   meId: string;
@@ -332,8 +342,8 @@ function SearchCard({
           {!others ? "Add as task" : forward ? `Give to ${toName ?? "them"} + forward` : `Give to ${toName ?? "them"}`}
         </button>
       </div>
-      <FileControl clients={clients} suggestedClient={m.clientId} suggestedFolder={m.folder} filed={null} folders={folders} folderError={folderError} loadFolders={loadFolders} pending={pending} file={(target) => run(() => fileEmail({ messageId: m.id, fromEmail: m.fromEmail, target }))} />
-      <AttachControl clients={clients} suggestedClient={m.clientId} pending={pending} attach={(itemId, alsoFile) => run(() => attachEmailToTask({ email: { messageId: m.id, subject: m.subject, fromName: m.fromName, fromEmail: m.fromEmail, webLink: m.webLink, receivedAt: m.receivedAt }, itemId, alsoFile }))} />
+      <FileControl clients={clients} suggestedClient={m.clientId} suggestedFolder={m.folder} filed={null} folders={folders} folderError={folderError} loadFolders={loadFolders} pending={pending} file={(target) => run(() => fileEmail({ messageId: m.id, fromEmail: m.fromEmail, target }), onAdded)} />
+      <AttachControl clients={clients} suggestedClient={m.clientId} pending={pending} attach={(itemId, alsoFile) => run(() => attachEmailToTask({ email: { messageId: m.id, subject: m.subject, fromName: m.fromName, fromEmail: m.fromEmail, webLink: m.webLink, receivedAt: m.receivedAt }, itemId, alsoFile }), onAdded)} />
       {others && (
         <div className="space-y-1.5 text-xs text-slate-600">
           <label className="flex items-center gap-2">
@@ -377,7 +387,7 @@ function FileControl({
   const initial: { label: string; target: FileTarget } | null = suggestedFolder
     ? { label: suggestedFolder.path, target: { kind: "folder", id: suggestedFolder.id, path: suggestedFolder.path } }
     : suggestedClient
-      ? { label: "Inbox/Clients/" + clientName(suggestedClient), target: { kind: "client", clientId: suggestedClient } }
+      ? { label: "Inbox/Customers/" + clientName(suggestedClient), target: { kind: "client", clientId: suggestedClient } }
       : null;
   const [choice, setChoice] = useState(initial);
   const [open, setOpen] = useState(false);
@@ -438,7 +448,7 @@ function FileControl({
               </button>
             ))}
             {clientHits.map((c) => (
-              <button key={c.id} onClick={() => pick("Inbox/Clients/" + c.name, { kind: "client", clientId: c.id })} className="block w-full truncate rounded px-2 py-1 text-left text-xs hover:bg-emerald-50">
+              <button key={c.id} onClick={() => pick("Inbox/Customers/" + c.name, { kind: "client", clientId: c.id })} className="block w-full truncate rounded px-2 py-1 text-left text-xs hover:bg-emerald-50">
                 👤 Client folder: {c.name}
               </button>
             ))}
