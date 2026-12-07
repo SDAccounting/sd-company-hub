@@ -248,6 +248,22 @@ export async function ensureFolder(token: string, parentPath: string, name: stri
   return made.json.id;
 }
 
+/** Every row of a Graph list, following the next-page links (a folder can hold far more than one page of sub-folders). */
+async function allPages<T>(token: string, path: string): Promise<{ rows: T[]; status: number }> {
+  const rows: T[] = [];
+  let url: string | null = "https://graph.microsoft.com/v1.0" + path;
+  let status = 200;
+  for (let i = 0; url && i < 30; i++) {
+    const res: Response = await fetch(url, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+    status = res.status;
+    if (!res.ok) break;
+    const j = (await res.json()) as { value?: T[]; "@odata.nextLink"?: string };
+    rows.push(...(j.value ?? []));
+    url = j["@odata.nextLink"] ?? null;
+  }
+  return { rows, status };
+}
+
 const folderKey = (x: string) => x.toLowerCase().normalize("NFD").split("&").join(" and ").replace(/[^a-z0-9]+/g, " ").trim();
 
 /**
@@ -256,8 +272,7 @@ const folderKey = (x: string) => x.toLowerCase().normalize("NFD").split("&").joi
  */
 export async function clientFolderId(token: string, clientName: string): Promise<{ id: string; path: string }> {
   const customers = await ensureFolder(token, "/me/mailFolders/inbox", "Customers");
-  const kids = await graphJson<{ value?: { id: string; displayName: string }[] }>(token, "GET", `/me/mailFolders/${customers}/childFolders?$top=250&$select=id,displayName`);
-  const list = kids.json?.value ?? [];
+  const list = (await allPages<{ id: string; displayName: string }>(token, `/me/mailFolders/${customers}/childFolders?$top=100&$select=id,displayName`)).rows;
   const want = folderKey(clientName);
   const hit =
     list.find((f) => folderKey(f.displayName) === want) ??
@@ -287,9 +302,9 @@ interface GraphFolder { id: string; displayName: string; childFolderCount?: numb
 export async function listFolders(token: string): Promise<OutlookFolder[]> {
   const SKIP = new Set(["Deleted Items", "Junk Email", "Sent Items", "Drafts", "Outbox", "Conversation History", "RSS Feeds", "Sync Issues", "Scheduled", "Clutter"]);
   const get = async (path: string) => {
-    const r = await graphJson<{ value?: GraphFolder[] }>(token, "GET", `${path}?$top=100&$select=id,displayName,childFolderCount`);
+    const r = await allPages<GraphFolder>(token, `${path}?$top=100&$select=id,displayName,childFolderCount`);
     if (r.status === 401 || r.status === 403) throw new Error("NEEDS_RECONNECT");
-    return r.json?.value ?? [];
+    return r.rows;
   };
   const out: OutlookFolder[] = [];
   let level = (await get("/me/mailFolders")).filter((f) => !SKIP.has(f.displayName)).map((f) => ({ f, path: f.displayName }));
