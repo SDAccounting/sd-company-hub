@@ -5,6 +5,7 @@ import { closeMonthDate, formatMonthLabel, buildStatementRequestMailto } from "@
 import type { Client, ClientClose, CloseChecklistItem, Staff } from "@/lib/types";
 import { StartCloseButton } from "../start-close-button";
 import { ChecklistItemRow } from "./checklist-item-row";
+import { ChecklistSection } from "./checklist-section";
 import { AssignmentSelect } from "./assignment-select";
 import { AddTaskInline } from "../task-manager";
 import { loadCategories, orderPhases } from "@/lib/close-categories";
@@ -65,7 +66,9 @@ export default async function ClientClosePage({
   const nameById = new Map((staffList ?? []).map((s) => [s.id, s.full_name]));
   const assigneeOf = (i: CloseChecklistItem) =>
     nameById.get(i.assignee_staff_id ?? (i.role === "preparer" ? close?.preparer_staff_id : close?.reviewer_staff_id) ?? "") ?? null;
-  const phases = orderPhases((items ?? []).map((i) => i.phase), await loadCategories(supabase));
+  const cats = await loadCategories(supabase);
+  // Every category is a drop target; empty ones only show while a task is being dragged.
+  const allPhases = orderPhases([...(items ?? []).map((i) => i.phase), ...cats.map((c) => c.name)], cats);
   const mailto = buildStatementRequestMailto(client, monthLabel);
 
   return (
@@ -138,10 +141,8 @@ export default async function ClientClosePage({
 
           <AddTaskInline scope={{ kind: "close", closeId: close.id, clientId: client.id }} people={(staffList ?? []).map((s) => ({ id: s.id, name: s.full_name }))} />
 
-          {phases.map((phase) => (
-            <div key={phase} className="rounded-xl border border-slate-200 bg-white p-5">
-              <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400">{phase}</h2>
-              <ul className="mt-3 divide-y divide-slate-100">
+          {allPhases.map((phase) => (
+            <ChecklistSection key={phase} phase={phase} closeId={close.id} clientId={client.id} empty={!(items ?? []).some((i) => i.phase === phase)}>
                 {items!
                   .filter((i) => i.phase === phase)
                   .map((item) => (
@@ -156,8 +157,7 @@ export default async function ClientClosePage({
                       emails={(mailRows ?? []).filter((m) => m.item_id === item.id).map((m) => ({ id: m.id, subject: m.subject ?? "(no subject)", fromName: m.from_name ?? "", webLink: m.web_link }))}
                     />
                   ))}
-              </ul>
-            </div>
+            </ChecklistSection>
           ))}
         </>
       )}

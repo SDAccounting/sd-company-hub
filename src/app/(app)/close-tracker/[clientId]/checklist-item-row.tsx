@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toggleChecklistItem } from "../actions";
 import { deleteTask } from "../edit-actions";
@@ -59,12 +60,34 @@ export function ChecklistItemRow({
     return (
       <li className="py-2.5">
         <TaskForm scope={{ kind: "close", closeId, clientId }} initial={task} schedulable={false} people={people} onDone={() => setEditing(false)} />
+        <p className="mt-1.5 text-xs text-slate-500">
+          This changes this month only. To make it repeat weekly, biweekly, monthly, quarterly or yearly, change it in{" "}
+          <Link href={`/close-tracker/${clientId}/tasks`} className="underline hover:text-slate-800">
+            Standing tasks
+          </Link>{" "}
+          (or the{" "}
+          <Link href="/close-tracker/template" className="underline hover:text-slate-800">
+            master template
+          </Link>{" "}
+          if it&apos;s for every client).
+        </p>
       </li>
     );
   }
 
   return (
-    <li className="flex items-start gap-3 py-2.5">
+    <li
+      data-item-id={item.id}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData("text/plain", item.id);
+        e.dataTransfer.effectAllowed = "move";
+      }}
+      className="flex items-start gap-3 py-2.5"
+    >
+      <span className="mt-0.5 cursor-grab select-none text-slate-300 hover:text-slate-500" title="Drag to reorder or move to another category">
+        ⠿
+      </span>
       <input
         type="checkbox"
         checked={item.is_done}

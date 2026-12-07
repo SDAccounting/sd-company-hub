@@ -117,3 +117,30 @@ export async function deleteTask(scope: TaskScope, id: string): Promise<Result> 
   refresh(scope);
   return {};
 }
+
+/**
+ * Drag-and-drop on a month's live checklist: put a task in a category, just before another task
+ * (or at the end when beforeId is null). Only this month's checklist changes.
+ */
+export async function moveChecklistItem(closeId: string, clientId: string, itemId: string, phase: string, beforeId: string | null): Promise<Result> {
+  const supabase = await createClient();
+  const { data: rows, error } = await supabase
+    .from("close_checklist_items")
+    .select("id, sort_order")
+    .eq("close_id", closeId)
+    .eq("phase", phase)
+    .neq("id", itemId)
+    .order("sort_order");
+  if (error) return { error: error.message };
+  const order = (rows ?? []).map((r) => r.id as string);
+  const at = beforeId ? order.indexOf(beforeId) : -1;
+  if (at >= 0) order.splice(at, 0, itemId);
+  else order.push(itemId);
+  const results = await Promise.all(
+    order.map((id, i) => supabase.from("close_checklist_items").update({ sort_order: (i + 1) * 10, ...(id === itemId ? { phase } : {}) }).eq("id", id)),
+  );
+  const failed = results.find((r) => r.error);
+  if (failed?.error) return { error: failed.error.message };
+  revalidatePath(`/close-tracker/${clientId}`);
+  return {};
+}
