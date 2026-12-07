@@ -277,7 +277,8 @@ export async function fileEmail(opts: { messageId?: string; fromEmail?: string; 
     if (moved.error) return { error: moved.error };
 
     const email = fromEmail.toLowerCase();
-    if (email.includes("@") && !isInternalSender(email)) {
+    // Deleting one email says nothing about where the sender's mail belongs, so don't learn it.
+    if (email.includes("@") && !isInternalSender(email) && path !== "Deleted Items") {
       const { data: prev } = await db.from("docket_sender_folders").select("folder_id, times").eq("staff_id", staff.id).eq("sender", email).maybeSingle<{ folder_id: string; times: number }>();
       await db.from("docket_sender_folders").upsert({ staff_id: staff.id, sender: email, folder_id: folderId, folder_path: path, times: prev && prev.folder_id === folderId ? prev.times + 1 : 1, updated_at: new Date().toISOString() });
     }
@@ -288,7 +289,7 @@ export async function fileEmail(opts: { messageId?: string; fromEmail?: string; 
     if (opts.suggestionId) {
       await supabase
         .from("docket_suggestions")
-        .update({ filed_client_id: clientId, filed_folder_path: path, filed_at: new Date().toISOString(), ...(moved.webLink ? { web_link: moved.webLink } : {}), ...(moved.id ? { msg_key: moved.id } : {}) })
+        .update({ ...(path === "Deleted Items" ? { status: "dismissed" } : {}), filed_client_id: clientId, filed_folder_path: path, filed_at: new Date().toISOString(), ...(moved.webLink ? { web_link: moved.webLink } : {}), ...(moved.id ? { msg_key: moved.id } : {}) })
         .eq("id", opts.suggestionId)
         .eq("staff_id", staff.id);
     }
