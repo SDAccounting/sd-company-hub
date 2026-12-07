@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import { toggleChecklistItem } from "../actions";
 import { deleteTask, toggleChecklistStep } from "../edit-actions";
 import { TaskForm, type EditableTask } from "../task-manager";
-import { claudeSkillLink } from "@/lib/close-schedule";
+import { claudeSkillLink, describeSchedule, type DueBasis, type Frequency } from "@/lib/close-schedule";
 import type { CloseChecklistItem } from "@/lib/types";
 
 function dueLabel(due: string | null, done: boolean) {
@@ -26,8 +26,11 @@ export function ChecklistItemRow({
   assignee,
   emails = [],
   people = [],
+  series = null,
 }: {
   people?: { id: string; name: string }[];
+  /** The standing task this step came from, when it has one: its repeat schedule can be changed here. */
+  series?: { frequency: Frequency; only_months: number[] | null; anchor_date: string | null; once_month: string | null; due_basis: DueBasis | null; due_offset_days: number; due_day: number | null } | null;
   assignee?: string | null;
   emails?: { id: string; subject: string; fromName: string; webLink: string | null }[];
   item: CloseChecklistItem;
@@ -45,13 +48,14 @@ export function ChecklistItemRow({
       id: item.id,
       phase: item.phase,
       title: item.title,
-      frequency: "monthly",
-      only_months: null,
-      anchor_date: null,
-      once_month: null,
+      frequency: series?.frequency ?? "monthly",
+      only_months: series?.only_months ?? null,
+      anchor_date: series?.anchor_date ?? null,
+      once_month: series?.once_month ?? null,
       role: item.role,
-      due_basis: null,
-      due_offset_days: 0,
+      due_basis: series?.due_basis ?? null,
+      due_offset_days: series?.due_offset_days ?? 0,
+      due_day: series?.due_day ?? null,
       assignee_staff_id: item.assignee_staff_id,
       due_date: item.due_date,
       how_to: item.how_to,
@@ -60,18 +64,16 @@ export function ChecklistItemRow({
     };
     return (
       <li className="py-2.5">
-        <TaskForm scope={{ kind: "close", closeId, clientId }} initial={task} schedulable={false} people={people} onDone={() => setEditing(false)} />
-        <p className="mt-1.5 text-xs text-slate-500">
-          This changes this month only. To make it repeat weekly, biweekly, monthly, quarterly or yearly, change it in{" "}
-          <Link href={`/close-tracker/${clientId}/tasks`} className="underline hover:text-slate-800">
-            Standing tasks
-          </Link>{" "}
-          (or the{" "}
-          <Link href="/close-tracker/template" className="underline hover:text-slate-800">
-            master template
-          </Link>{" "}
-          if it&apos;s for every client).
-        </p>
+        <TaskForm scope={{ kind: "close", closeId, clientId }} initial={task} schedulable={false} seriesMode={series ? "existing" : undefined} people={people} onDone={() => setEditing(false)} />
+        {!series && (
+          <p className="mt-1.5 text-xs text-slate-500">
+            This is a master-checklist or account task, so this changes this month only. To change how it works for every client, edit it in the{" "}
+            <Link href="/close-tracker/template" className="underline hover:text-slate-800">
+              master template
+            </Link>
+            .
+          </p>
+        )}
       </li>
     );
   }
@@ -109,6 +111,11 @@ export function ChecklistItemRow({
               <span className="capitalize">{item.role}</span>
               {assignee ? ` · ${assignee}` : ""}
             </span>
+            {series && (
+              <span className="text-slate-400" title="How often this repeats. Click Edit to change it.">
+                ↻ {describeSchedule(series)}
+              </span>
+            )}
             {due && (
               <span className={due.overdue ? "font-medium text-red-600" : "text-slate-400"}>Due {due.text}</span>
             )}

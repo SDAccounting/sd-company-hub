@@ -3,43 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { closeMonthDate } from "@/lib/close-tracker";
-import { basisForPhase, loadCategories } from "@/lib/close-categories";
-import { dueDate, occurrencesForClose, type DueBasis, type Frequency, type TaskRole } from "@/lib/close-schedule";
+import { loadCategories } from "@/lib/close-categories";
+import { itemsForTask, makeDueFor, type NewItem, type TaskRow } from "@/lib/close-build";
 import type { CloseStatus } from "@/lib/types";
-
-type ScheduleCols = {
-  frequency: Frequency;
-  only_months: number[] | null;
-  anchor_date: string | null;
-  once_month: string | null;
-};
-
-type NewItem = {
-  phase: string;
-  title: string;
-  sort_order: number;
-  role: TaskRole;
-  due_date: string | null;
-  how_to: string | null;
-  claude_skill: string | null;
-  assignee_staff_id?: string | null;
-  checklist?: { text: string; done: boolean }[] | null;
-};
-
-type TaskRow = {
-  id: string;
-  phase: string;
-  title: string;
-  sort_order: number;
-  role: TaskRole;
-  due_basis: DueBasis | null;
-  due_offset_days: number;
-  due_day: number | null;
-  assignee_staff_id: string | null;
-  how_to: string | null;
-  claude_skill: string | null;
-  checklist: string[] | null;
-} & ScheduleCols;
 
 /**
  * Creates the close for the previous month (statements dated then, worked now):
@@ -86,28 +52,12 @@ export async function startClose(clientId: string) {
 
   const newItems: NewItem[] = [];
 
-  const dueFor = (phase: string, basis: DueBasis | null, offset: number, stmtDay?: number | null, catDay?: number | null, closeDay?: number | null) => {
-    const b = basis ?? basisForPhase(phase, cats);
-    const day = b === "statement" ? (stmtDay ?? clientCategorize) : b === "categorize" ? (catDay ?? clientCategorize) : (closeDay ?? clientClose);
-    return dueDate(monthDate, b, day, offset);
-  };
+  const dueFor = makeDueFor(cats, monthDate, clientCategorize, clientClose);
 
-  const pushTask = (row: TaskRow) => {
-    const occurrences = occurrencesForClose(row, monthDate);
-    occurrences.forEach((o, i) =>
-      newItems.push({
-        phase: row.phase,
-        title: o.title,
-        sort_order: row.sort_order + i,
-        role: row.role,
-        due_date: o.due ?? (row.due_basis === "fixed_day" && row.due_day ? dueDate(monthDate, "fixed_day", row.due_day, 0) : dueFor(row.phase, row.due_basis, row.due_offset_days)),
-        how_to: row.how_to,
-        claude_skill: row.claude_skill,
-        assignee_staff_id: row.assignee_staff_id,
-        checklist: row.checklist && row.checklist.length > 0 ? row.checklist.map((text) => ({ text, done: false })) : null,
-      }),
-    );
-    return occurrences.length;
+  const pushTask = (row: TaskRow, source: "extra" | "template") => {
+    const made = itemsForTask(row, monthDate, dueFor, source);
+    newItems.push(...made);
+    return made.length;
   };
 
   // Year-end-only clients: a short checklist instead of the monthly one.
@@ -136,7 +86,7 @@ export async function startClose(clientId: string) {
       .order("sort_order")
       .returns<TaskRow[]>();
     for (const item of templateItems ?? []) {
-      const n = pushTask(item);
+      const n = pushTask(item, "template");
       if (item.frequency === "one_off" && !item.once_month && n > 0) oneOffTemplateItemIds.push(item.id);
     }
   }
@@ -219,7 +169,7 @@ export async function startClose(clientId: string) {
     .eq("active", true)
     .returns<TaskRow[]>();
   for (const extra of extras ?? []) {
-    const n = pushTask(extra);
+    const n = pushTask(extra, "extra");
     if (extra.frequency === "one_off" && n > 0) spentOneOffIds.push(extra.id);
   }
 

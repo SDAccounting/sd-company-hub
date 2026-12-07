@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { loadCategories } from "@/lib/close-categories";
+import { itemsForTask, makeDueFor, type TaskRow } from "@/lib/close-build";
 import { type DueBasis, type Frequency, type TaskRole } from "@/lib/close-schedule";
 
 export type TaskScope =
@@ -26,6 +27,7 @@ export interface TaskInput {
   how_to: string | null;
   claude_skill: string | null;
   checklist?: string[] | null; // the task's sub-steps, one per line
+  applyToSeries?: boolean; // close page only: also change (or create) the standing task, so it holds for future months
 }
 
 type Result = { error?: string };
@@ -114,6 +116,56 @@ export async function saveTask(scope: TaskScope, id: string | null, input: TaskI
       .limit(1);
     const fallback = (await loadCategories(supabase)).find((c) => c.name === input.phase)?.sort_start ?? 900;
     sortOrder = rows && rows.length > 0 ? rows[0].sort_order + 10 : fallback;
+  }
+
+  // Close page edits that also change the standing task behind it ("apply to every future month"),
+  // or add a new repeating task from the close page.
+  if (scope.kind === "close" && input.applyToSeries) {
+    const seriesTitle = title.replace(/\s\([A-Z][a-z]{2} \d{1,2}\)$/, ""); // weekly steps carry a date after the name
+    const seriesRow = {
+      phase: input.phase,
+      title: seriesTitle,
+      role: input.role,
+      assignee_staff_id: input.assignee_staff_id || null,
+      how_to: input.how_to?.trim() || null,
+      claude_skill: input.claude_skill || null,
+      checklist: steps.length > 0 ? steps : null,
+      due_basis: input.due_basis || null,
+      due_offset_days: Number.isFinite(input.due_offset_days) ? input.due_offset_days : 0,
+      due_day: input.due_basis === "fixed_day" ? Math.min(31, Math.max(1, Math.round(input.due_day ?? 1))) : null,
+      frequency: input.frequency,
+      only_months: input.only_months && input.only_months.length > 0 ? input.only_months : null,
+      anchor_date: input.anchor_date || null,
+      once_month: input.once_month || null,
+    };
+    if (id) {
+      const { data: item } = await supabase.from("close_checklist_items").select("source_extra_id").eq("id", id).maybeSingle();
+      if (item?.source_extra_id) {
+        const { error } = await supabase.from("client_close_extra_tasks").update(seriesRow).eq("id", item.source_extra_id);
+        if (error) return { error: error.message };
+      }
+    } else {
+      const { data: extra, error } = await supabase
+        .from("client_close_extra_tasks")
+        .insert({ client_id: scope.clientId, sort_order: sortOrder, ...seriesRow })
+        .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, due_day, assignee_staff_id, how_to, claude_skill, checklist")
+        .single<TaskRow>();
+      if (error || !extra) return { error: error?.message ?? "Couldn't save the task." };
+      // Put this month's step(s) on the checklist right away.
+      const { data: close } = await supabase.from("client_closes").select("month_date").eq("id", scope.closeId).maybeSingle<{ month_date: string }>();
+      const { data: client } = await supabase.from("clients").select("categorize_day, close_day").eq("id", scope.clientId).maybeSingle<{ categorize_day: number | null; close_day: number | null }>();
+      if (close) {
+        const cats = await loadCategories(supabase);
+        const dueFor = makeDueFor(cats, close.month_date, client?.categorize_day ?? 7, client?.close_day ?? 25);
+        const made = itemsForTask(extra, close.month_date, dueFor, "extra");
+        if (made.length > 0) {
+          const { error: insErr } = await supabase.from("close_checklist_items").insert(made.map((m) => ({ close_id: scope.closeId, ...m })));
+          if (insErr) return { error: insErr.message };
+        }
+      }
+      refresh(scope);
+      return {};
+    }
   }
 
   if (id) {

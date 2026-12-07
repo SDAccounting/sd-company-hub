@@ -9,6 +9,7 @@ import { ChecklistSection } from "./checklist-section";
 import { AssignmentSelect } from "./assignment-select";
 import { AddTaskInline } from "../task-manager";
 import { loadCategories, orderPhases } from "@/lib/close-categories";
+import type { DueBasis, Frequency } from "@/lib/close-schedule";
 import { ClientTimesheet } from "../../clients/[id]/client-timesheet";
 
 export const dynamic = "force-dynamic";
@@ -71,6 +72,19 @@ export default async function ClientClosePage({
   const allPhases = orderPhases([...(items ?? []).map((i) => i.phase), ...cats.map((c) => c.name)], cats);
   const mailto = buildStatementRequestMailto(client, monthLabel);
 
+  // The standing tasks behind this month's steps, so their repeat schedule can be edited right here.
+  const { data: extras } = await supabase
+    .from("client_close_extra_tasks")
+    .select("id, frequency, only_months, anchor_date, once_month, due_basis, due_offset_days, due_day")
+    .eq("client_id", clientId)
+    .eq("active", true);
+  const extraById = new Map((extras ?? []).map((e) => [e.id as string, e as { frequency: Frequency; only_months: number[] | null; anchor_date: string | null; once_month: string | null; due_basis: DueBasis | null; due_offset_days: number; due_day: number | null }]));
+  const soonLimit = (() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return d.toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+  })();
+
   return (
     <div className="space-y-4">
       <Link href="/close-tracker" className="text-sm text-slate-500 hover:text-slate-900">
@@ -83,12 +97,6 @@ export default async function ClientClosePage({
           <p className="mt-0.5 text-sm text-slate-500">{monthLabel} close</p>
         </div>
         <div className="flex gap-2">
-          <Link
-            href={`/close-tracker/${client.id}/tasks`}
-            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Standing tasks
-          </Link>
           {mailto && (
             <a
               href={mailto}
@@ -141,24 +149,38 @@ export default async function ClientClosePage({
 
           <AddTaskInline scope={{ kind: "close", closeId: close.id, clientId: client.id }} people={(staffList ?? []).map((s) => ({ id: s.id, name: s.full_name }))} />
 
-          {allPhases.map((phase) => (
-            <ChecklistSection key={phase} phase={phase} closeId={close.id} clientId={client.id} empty={!(items ?? []).some((i) => i.phase === phase)}>
-                {items!
-                  .filter((i) => i.phase === phase)
-                  .map((item) => (
-                    <ChecklistItemRow
-                      key={item.id}
-                      item={item}
-                      closeId={close.id}
-                      clientId={client.id}
-                      context={`${client.display_name}, ${monthLabel} close`}
-                      assignee={assigneeOf(item)}
-                      people={(staffList ?? []).map((s) => ({ id: s.id, name: s.full_name }))}
-                      emails={(mailRows ?? []).filter((m) => m.item_id === item.id).map((m) => ({ id: m.id, subject: m.subject ?? "(no subject)", fromName: m.from_name ?? "", webLink: m.web_link }))}
-                    />
-                  ))}
-            </ChecklistSection>
-          ))}
+          {allPhases.map((phase) => {
+            const row = (item: CloseChecklistItem) => (
+              <ChecklistItemRow
+                key={item.id}
+                item={item}
+                closeId={close.id}
+                clientId={client.id}
+                context={`${client.display_name}, ${monthLabel} close`}
+                assignee={assigneeOf(item)}
+                series={item.source_extra_id ? (extraById.get(item.source_extra_id) ?? null) : null}
+                people={(staffList ?? []).map((s) => ({ id: s.id, name: s.full_name }))}
+                emails={(mailRows ?? []).filter((m) => m.item_id === item.id).map((m) => ({ id: m.id, subject: m.subject ?? "(no subject)", fromName: m.from_name ?? "", webLink: m.web_link }))}
+              />
+            );
+            const mine = (items ?? []).filter((i) => i.phase === phase);
+            // Due soon = overdue or due within a week; later = further out; completed = ticked off.
+            const soon = mine.filter((i) => !i.is_done && (!i.due_date || i.due_date <= soonLimit));
+            const later = mine.filter((i) => !i.is_done && i.due_date && i.due_date > soonLimit);
+            const done = mine.filter((i) => i.is_done);
+            return (
+              <ChecklistSection
+                key={phase}
+                phase={phase}
+                closeId={close.id}
+                clientId={client.id}
+                soon={soon.map(row)}
+                later={later.map(row)}
+                done={done.map(row)}
+                counts={{ soon: soon.length, later: later.length, done: done.length }}
+              />
+            );
+          })}
         </>
       )}
     </div>

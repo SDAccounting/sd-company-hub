@@ -43,10 +43,13 @@ export function TaskForm({
   schedulable,
   people,
   onDone,
+  seriesMode,
 }: {
   scope: TaskScope;
   initial?: EditableTask;
   schedulable: boolean;
+  /** Close page only: "existing" = this live task came from a standing task (edit it for every future month); "new" = offer to make a new repeating task. */
+  seriesMode?: "existing" | "new";
   people: { id: string; name: string }[];
   onDone: () => void;
 }) {
@@ -66,6 +69,8 @@ export function TaskForm({
   const [howTo, setHowTo] = useState(initial?.how_to ?? "");
   const [skill, setSkill] = useState(initial?.claude_skill ?? "");
   const [steps, setSteps] = useState((initial?.checklist ?? []).join("\n"));
+  const [applySeries, setApplySeries] = useState(seriesMode === "existing");
+  const showSchedule = schedulable || applySeries;
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -92,6 +97,7 @@ export function TaskForm({
         how_to: howTo,
         claude_skill: skill || null,
         checklist: steps.split("\n"),
+        applyToSeries: applySeries,
       });
       if (result.error) setError(result.error);
       else onDone();
@@ -115,7 +121,14 @@ export function TaskForm({
         </select>
       </div>
 
-      {schedulable && (
+      {seriesMode && (
+        <label className="flex items-center gap-2 text-xs text-slate-600">
+          <input type="checkbox" checked={applySeries} onChange={(e) => setApplySeries(e.target.checked)} className="h-3.5 w-3.5 accent-slate-900" />
+          {seriesMode === "existing" ? "Apply to every future month (untick to change this month only)" : "Repeat this task"}
+        </label>
+      )}
+
+      {showSchedule && (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <label className="text-xs text-slate-500">Repeats</label>
@@ -190,7 +203,7 @@ export function TaskForm({
             </option>
           ))}
         </select>
-        {schedulable ? (
+        {showSchedule && (
           <>
             <label className="text-xs text-slate-500">Due</label>
             <select value={dueBasis} onChange={(e) => setDueBasis(e.target.value as DueBasis | "")} className={inputCls}>
@@ -213,9 +226,10 @@ export function TaskForm({
               </>
             )}
           </>
-        ) : (
+        )}
+        {scope.kind === "close" && (
           <>
-            <label className="text-xs text-slate-500">Due date</label>
+            <label className="text-xs text-slate-500">{showSchedule ? "This month's due date" : "Due date"}</label>
             <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputCls} />
           </>
         )}
@@ -262,10 +276,10 @@ export function TaskForm({
 export function AddTaskInline({ scope, people }: { scope: TaskScope; people: { id: string; name: string }[] }) {
   const [adding, setAdding] = useState(false);
   return adding ? (
-    <TaskForm scope={scope} schedulable={false} people={people} onDone={() => setAdding(false)} />
+    <TaskForm scope={scope} schedulable={false} seriesMode="new" people={people} onDone={() => setAdding(false)} />
   ) : (
     <button type="button" className={btnCls} onClick={() => setAdding(true)}>
-      + Add task to this month
+      + Add task
     </button>
   );
 }
