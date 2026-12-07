@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStaffAccess } from "@/lib/access";
-import { accessTokenFor, clientFolderId, createSubfolder, forwardMail, listFolders, moveMail, searchMail, type MailItem, type OutlookFolder } from "@/lib/microsoft";
+import { accessTokenFor, clientFolderId, createSubfolder, forwardMail, graphJson, listFolders, moveMail, searchMail, type MailItem, type OutlookFolder } from "@/lib/microsoft";
 import { closeMonthDate, formatMonthLabel } from "@/lib/close-tracker";
 import { scanForFiling } from "@/lib/docket-filing";
 import { isInternalSender, learnSender, loadClientIndex, suggestClient } from "@/lib/email-client-match";
@@ -272,9 +272,30 @@ export async function fileEmail(opts: { messageId?: string; fromEmail?: string; 
       path = f.path;
     }
 
+    // Note the conversation first: the move gives the email a new id.
+    const conv = await graphJson<{ conversationId?: string }>(token, "GET", "/me/messages/" + encodeURIComponent(messageId) + "?$select=conversationId");
+    const conversationId = conv.json?.conversationId;
+
     const moved = await moveMail(token, messageId, folderId);
     if (moved.error === "NEEDS_RECONNECT") return { error: RECONNECT_FILE };
     if (moved.error) return { error: moved.error };
+
+    // Move the rest of the thread still sitting in the Inbox, unless one of those messages
+    // has been flagged as something to do (a pending task card): that one stays for the person.
+    let threadMoved = 0;
+    let threadKept = 0;
+    if (conversationId && path !== "Deleted Items") {
+      const sib = await graphJson<{ value?: { id: string }[] }>(token, "GET", "/me/mailFolders/inbox/messages?$top=50&$select=id&$filter=" + encodeURIComponent("conversationId eq '" + conversationId.split("'").join("''") + "'"));
+      for (const m of sib.json?.value ?? []) {
+        if (m.id === messageId) continue;
+        const { data: task } = await supabase.from("docket_suggestions").select("id").eq("staff_id", staff.id).eq("msg_key", m.id).eq("status", "pending").limit(1);
+        if (task && task.length > 0) { threadKept++; continue; }
+        const r = await moveMail(token, m.id, folderId);
+        if (r.error) continue;
+        threadMoved++;
+        await supabase.from("docket_file_queue").update({ status: "filed", filed_path: path, filed_at: new Date().toISOString() }).eq("staff_id", staff.id).eq("msg_key", m.id);
+      }
+    }
 
     const email = fromEmail.toLowerCase();
     // Deleting one email says nothing about where the sender's mail belongs, so don't learn it.
@@ -294,7 +315,9 @@ export async function fileEmail(opts: { messageId?: string; fromEmail?: string; 
         .eq("staff_id", staff.id);
     }
     revalidatePath("/docket");
-    return { message: "Filed to " + path + ".", webLink: moved.webLink };
+    const extra = threadMoved > 0 ? " Moved " + threadMoved + " other message" + (threadMoved === 1 ? "" : "s") + " from the same thread too." : "";
+    const kept = threadKept > 0 ? " Left " + threadKept + " in the thread in your Inbox because " + (threadKept === 1 ? "it's" : "they're") + " waiting on you." : "";
+    return { message: "Filed to " + path + "." + extra + kept, webLink: moved.webLink };
   } catch (e) {
     const m = e instanceof Error ? e.message : "Couldn't file the email.";
     return { error: m === "NEEDS_RECONNECT" ? RECONNECT_FILE : m };
