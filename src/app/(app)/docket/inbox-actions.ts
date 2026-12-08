@@ -25,6 +25,10 @@ export async function scanNow(): Promise<{ message: string }> {
   const r = await scanInbox(staff.id, true);
   revalidatePath("/docket");
   if (!r.ok) return { message: r.error ?? "The inbox check failed." };
+  if (r.triage) {
+    const t = r.triage;
+    return { message: `Sorted ${t.needs_me + t.delegate + t.fyi + t.low} of ${r.checked} emails: ${t.needs_me} need you, ${t.delegate} delegate, ${t.fyi} FYI, ${t.low} low. Details on the Inbox triage page.` };
+  }
   return { message: r.added > 0 ? `Checked ${r.checked} emails: ${r.added} look like they need you.` : `Checked ${r.checked} emails: nothing waiting on you.` };
 }
 

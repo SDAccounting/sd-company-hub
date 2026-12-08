@@ -338,3 +338,42 @@ export async function getMail(token: string, messageId: string): Promise<MailIte
   if (!res.ok) return null;
   return toItem((await res.json()) as GraphMessage);
 }
+
+// ---- Inbox triage helpers: labels (Outlook categories), drafts, archive. Nothing here sends or deletes. ----
+
+/** Adds an Outlook category to a message, keeping the ones it already has. Returns an error message or null. */
+export async function addCategory(token: string, messageId: string, category: string): Promise<string | null> {
+  const id = encodeURIComponent(messageId);
+  const cur = await graphJson<{ categories?: string[] }>(token, "GET", `/me/messages/${id}?$select=categories`);
+  if (cur.status === 401 || cur.status === 403) return "NEEDS_RECONNECT";
+  if (!cur.ok) return `Outlook said ${cur.status}: ${cur.text.slice(0, 120)}`;
+  const have = cur.json?.categories ?? [];
+  if (have.includes(category)) return null;
+  const r = await graphJson<unknown>(token, "PATCH", `/me/messages/${id}`, { categories: [...have, category] });
+  return r.ok ? null : `Outlook said ${r.status}: ${r.text.slice(0, 120)}`;
+}
+
+/** Saves a reply to the message in the person's Drafts (not sent). `comment` goes above the quoted original. */
+export async function createReplyDraft(token: string, messageId: string, comment: string): Promise<{ id?: string; error?: string }> {
+  const r = await graphJson<{ id?: string }>(token, "POST", `/me/messages/${encodeURIComponent(messageId)}/createReply`, { comment });
+  if (r.ok) return { id: r.json?.id };
+  if (r.status === 401 || r.status === 403) return { error: "NEEDS_RECONNECT" };
+  return { error: `Outlook said ${r.status}: ${r.text.slice(0, 120)}` };
+}
+
+/** Saves a forward of the message, addressed to one person, in the person's Drafts (not sent). */
+export async function createForwardDraft(token: string, messageId: string, toEmail: string, comment: string): Promise<{ id?: string; error?: string }> {
+  const r = await graphJson<{ id?: string }>(token, "POST", `/me/messages/${encodeURIComponent(messageId)}/createForward`, {
+    comment,
+    toRecipients: [{ emailAddress: { address: toEmail } }],
+  });
+  if (r.ok) return { id: r.json?.id };
+  if (r.status === 401 || r.status === 403) return { error: "NEEDS_RECONNECT" };
+  return { error: `Outlook said ${r.status}: ${r.text.slice(0, 120)}` };
+}
+
+/** Moves a message to the Archive folder (never to Deleted Items). */
+export async function archiveMail(token: string, messageId: string): Promise<string | null> {
+  const r = await moveMail(token, messageId, "archive");
+  return r.error ?? null;
+}

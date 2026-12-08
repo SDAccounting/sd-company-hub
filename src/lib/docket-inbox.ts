@@ -2,6 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { accessTokenFor, getMail, inboxSince, sentSince, type MailItem } from "@/lib/microsoft";
 import { suggestFolders, type Sug } from "@/lib/docket-filing";
 import { isHubNotice } from "@/lib/email-client-match";
+import { applyTriage, classifyEmails, loadRoster, loadTriageSettings, triageSeen, type Decision, type Label } from "@/lib/docket-triage";
 
 // The Docket's inbox scan: read what arrived, ask Claude which emails are
 // waiting on the person, and store those as suggestions they can accept.
@@ -56,6 +57,8 @@ export interface ScanResult {
   added: number;
   checked: number;
   error?: string;
+  /** Present when inbox triage ran: how many emails got each label. */
+  triage?: Record<Label, number>;
 }
 
 /** Scans one person's inbox. `force` is the Check inbox now button: always looks back at least a day. */
@@ -74,9 +77,11 @@ export async function scanInbox(staffId: string, force = false): Promise<ScanRes
     await refreshPending(token, staffId).catch(() => null);
     const emails = await inboxSince(token, new Date(since).toISOString());
 
-    // Skip anything already suggested (accepted or dismissed included).
+    // With inbox triage on, "already handled" means the triage has labelled it. Otherwise: anything already suggested (accepted or dismissed included).
+    const settings = await loadTriageSettings(staffId);
+    const triageOn = !!settings?.enabled;
     const { data: known } = await db.from("docket_suggestions").select("msg_key").eq("staff_id", staffId).in("msg_key", emails.map((e) => e.id));
-    const seen = new Set((known ?? []).map((k) => k.msg_key));
+    const seen = triageOn ? await triageSeen(staffId, emails.map((e) => e.id)) : new Set((known ?? []).map((k) => k.msg_key));
     // Skip anything you've already replied to: a message you sent in the same conversation after it arrived.
     const sent = await sentSince(token, new Date(since).toISOString()).catch(() => new Map<string, string>());
     const answered = (e: MailItem) => {
@@ -86,8 +91,22 @@ export async function scanInbox(staffId: string, force = false): Promise<ScanRes
     const fresh = emails.filter((e) => !seen.has(e.id) && !answered(e) && !isHubNotice(e)).slice(0, 60);
 
     let added = 0;
+    let decisions = new Map<string, Decision>();
+    let roster: Awaited<ReturnType<typeof loadRoster>> = [];
     if (fresh.length > 0) {
-      const picks = await triage(fresh);
+      let picks: Pick[];
+      if (triageOn && settings) {
+        const { data: meRow } = await db.from("staff").select("full_name, email").eq("id", staffId).maybeSingle<{ full_name: string; email: string }>();
+        roster = await loadRoster(staffId);
+        decisions = await classifyEmails(fresh, settings, { name: meRow?.full_name ?? "the user", email: meRow?.email ?? "" }, roster);
+        // Needs Me emails become the usual Docket cards.
+        picks = fresh.flatMap((e, i) => {
+          const d = decisions.get(e.id);
+          return d && d.label === "needs_me" ? [{ i, task: d.task || `Reply to ${e.fromName}: ${e.subject}`.slice(0, 120), bucket: d.bucket }] : [];
+        });
+      } else {
+        picks = await triage(fresh);
+      }
       const chosen = picks.filter((p) => fresh[p.i] && typeof p.task === "string" && p.task.trim()).map((p) => ({ p, e: fresh[p.i] }));
       const sugs: Sug[] = chosen.length ? (await suggestFolders(token, staffId, chosen.map((c) => c.e)).catch(() => ({ sugs: [] as Sug[] }))).sugs : [];
       const rows = chosen.map(({ p, e }, k) => {
@@ -115,8 +134,17 @@ export async function scanInbox(staffId: string, force = false): Promise<ScanRes
       }
     }
 
-    await db.from("docket_ms_connections").update({ last_scan_at: new Date(now).toISOString(), last_error: null }).eq("staff_id", staffId);
-    return { ok: true, added, checked: emails.length };
+    // Labels, drafts and (if opted in) archiving happen after the cards are saved, so a failure here never loses a card.
+    let triageCounts: Record<Label, number> | undefined;
+    let triageNote: string | null = null;
+    if (triageOn && settings && decisions.size > 0) {
+      const r = await applyTriage({ token, staffId, emails: fresh, decisions, settings, roster, checked: fresh.length });
+      triageCounts = r.counts;
+      if (r.notes.some((n) => n.startsWith("Outlook needs to be reconnected"))) triageNote = "Outlook needs to be reconnected so labels and drafts can be saved.";
+    }
+
+    await db.from("docket_ms_connections").update({ last_scan_at: new Date(now).toISOString(), last_error: triageNote }).eq("staff_id", staffId);
+    return { ok: true, added, checked: emails.length, triage: triageCounts };
   } catch (e) {
     const message = e instanceof Error ? e.message : "The inbox check failed.";
     await db.from("docket_ms_connections").update({ last_error: message }).eq("staff_id", staffId);

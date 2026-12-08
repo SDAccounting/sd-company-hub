@@ -1,0 +1,86 @@
+"use client";
+
+import { useActionState } from "react";
+import { saveTriageSettings } from "./actions";
+
+export interface TriageFormValues {
+  enabled: boolean;
+  vip_list: string;
+  routing_rules: string;
+  always_needs_me: string;
+  always_low: string;
+  voice: string;
+  sign_off: string;
+  make_drafts: boolean;
+  archive_fyi_low: boolean;
+  label_prefix: string;
+}
+
+const box = "mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm";
+
+export function TriageForm({ v }: { v: TriageFormValues }) {
+  const [state, formAction, pending] = useActionState(saveTriageSettings, undefined);
+  return (
+    <form action={formAction} className="space-y-4 rounded-lg border border-slate-200 bg-white p-4">
+      <label className="flex items-center gap-2 text-sm font-medium text-slate-900">
+        <input type="checkbox" name="enabled" defaultChecked={v.enabled} /> Sort my inbox when it&apos;s checked
+      </label>
+
+      <label className="block text-xs text-slate-500">
+        VIP list: clients, prospects and people whose email always comes first (names or addresses, one per line)
+        <textarea name="vip_list" rows={3} defaultValue={v.vip_list} className={box} />
+      </label>
+      <label className="block text-xs text-slate-500">
+        Routing rules: topic to person, one per line (e.g. &quot;Payroll questions - Maya&quot;). Use a teammate&apos;s name as it appears in the Hub.
+        <textarea name="routing_rules" rows={3} defaultValue={v.routing_rules} className={box} />
+      </label>
+      <div className="grid gap-4 md:grid-cols-2">
+        <label className="block text-xs text-slate-500">
+          Always Needs Me (topics)
+          <textarea name="always_needs_me" rows={2} defaultValue={v.always_needs_me} placeholder="pricing, complaints, new prospects, CRA notices" className={box} />
+        </label>
+        <label className="block text-xs text-slate-500">
+          Always Low (senders or topics)
+          <textarea name="always_low" rows={2} defaultValue={v.always_low} placeholder="vendor newsletters, webinar invites" className={box} />
+        </label>
+        <label className="block text-xs text-slate-500">
+          Your email voice (3 to 5 words)
+          <input name="voice" defaultValue={v.voice} className={box} />
+        </label>
+        <label className="block text-xs text-slate-500">
+          Sign-off
+          <input name="sign_off" defaultValue={v.sign_off} placeholder="Thanks, Brad" className={box} />
+        </label>
+        <label className="block text-xs text-slate-500">
+          Outlook label prefix
+          <input name="label_prefix" defaultValue={v.label_prefix} className={box} />
+        </label>
+      </div>
+
+      <div className="space-y-2 border-t border-slate-100 pt-3 text-sm text-slate-800">
+        <label className="flex items-start gap-2">
+          <input type="checkbox" name="make_drafts" defaultChecked={v.make_drafts} className="mt-1" />
+          <span>
+            Save reply drafts (Needs Me) and forward drafts (Delegate) in my Outlook Drafts.
+            <span className="block text-xs text-slate-500">Nothing is ever sent for you. Drafts are written from the email preview, so read each one before sending.</span>
+          </span>
+        </label>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" name="archive_fyi_low" defaultChecked={v.archive_fyi_low} className="mt-1" />
+          <span>
+            Archive FYI and Low emails (off by default).
+            <span className="block text-xs text-slate-500">They move to your Archive folder, never to Deleted Items. Anything with a deadline, or that the sorter wasn&apos;t sure about, stays in the inbox. Try it for a few weeks with this off first.</span>
+          </span>
+        </label>
+      </div>
+
+      <div className="flex items-center gap-3">
+        <button disabled={pending} className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">
+          {pending ? "Saving…" : "Save"}
+        </button>
+        {state?.error && <span className="text-xs text-red-600">{state.error}</span>}
+        {state?.success && <span className="text-xs text-emerald-700">{state.success}</span>}
+      </div>
+    </form>
+  );
+}

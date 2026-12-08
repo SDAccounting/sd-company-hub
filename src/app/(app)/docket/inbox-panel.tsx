@@ -158,6 +158,9 @@ export function InboxPanel({
           <a href="/api/microsoft/connect" className="underline hover:text-slate-700">
             Reconnect Outlook
           </a>
+          <a href="/docket/triage" className="underline hover:text-slate-700">
+            Inbox triage settings
+          </a>
           <button
             onClick={() => confirm("Disconnect Outlook? Your pending suggestions are removed. Tasks you already added stay.") && run(disconnectOutlook)}
             className="underline hover:text-slate-700"
