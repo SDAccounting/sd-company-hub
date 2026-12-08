@@ -216,10 +216,10 @@ export function Tracker(props: {
           </div>
 
           {meError && <p className="text-sm text-red-600">{meError}</p>}
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+          <div className="max-h-[calc(100vh-13rem)] overflow-auto rounded-xl border border-slate-200 bg-white">
             <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-400">
+              <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_0_#e2e8f0]">
+                <tr className="text-left text-xs uppercase tracking-wide text-slate-400">
                   <th className="px-4 py-3 font-medium">Client</th>
                   <th className="px-2 py-3 text-center font-medium" title="The books for the previous month, closed while working in this tab">
                     {MONTH_FULL[closeMonth]} month-end
@@ -330,13 +330,13 @@ export function Tracker(props: {
       )}
 
       {view === "outstanding" && (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <div className="max-h-[calc(100vh-13rem)] overflow-auto rounded-xl border border-slate-200 bg-white">
           {overdue.length === 0 ? (
             <div className="px-4 py-12 text-center text-slate-400">✓ All caught up. Nothing is outstanding from earlier months.</div>
           ) : (
             <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-400">
+              <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_0_#e2e8f0]">
+                <tr className="text-left text-xs uppercase tracking-wide text-slate-400">
                   <th className="px-4 py-3 font-medium">Client</th>
                   <th className="px-3 py-3 font-medium">Month</th>
                   <th className="px-3 py-3 font-medium">Type</th>
