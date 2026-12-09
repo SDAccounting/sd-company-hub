@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { accessTokenFor, getMail, inboxSince, sentSince, type MailItem } from "@/lib/microsoft";
+import { accessTokenFor, getMail, inboxPage, inboxSince, sentSince, type MailItem } from "@/lib/microsoft";
 import { suggestFolders, type Sug } from "@/lib/docket-filing";
 import { isHubNotice } from "@/lib/email-client-match";
 import { fileSentItems } from "@/lib/docket-triage-file";
@@ -60,10 +60,17 @@ export interface ScanResult {
   error?: string;
   /** Present when inbox triage ran: how many emails got each label. */
   triage?: Record<Label, number>;
+  /** Backlog mode only: emails handled this call, ones still to do, and ones skipped because you already replied. */
+  processed?: number;
+  remaining?: number;
+  skippedAnswered?: number;
 }
 
+const BACKLOG_DRAFT_DAYS = 14;
+
 /** Scans one person's inbox. `force` is the Check inbox now button: always looks back at least a day. */
-export async function scanInbox(staffId: string, force = false): Promise<ScanResult> {
+export async function scanInbox(staffId: string, force = false, opts?: { backlog?: { limit: number } }): Promise<ScanResult> {
+  const backlog = opts?.backlog;
   const db = createAdminClient();
   try {
     const { data: conn } = await db.from("docket_ms_connections").select("last_scan_at").eq("staff_id", staffId).maybeSingle<{ last_scan_at: string | null }>();
@@ -75,21 +82,28 @@ export async function scanInbox(staffId: string, force = false): Promise<ScanRes
     if (!since || now - since > MAX_LOOKBACK_MS) since = now - MAX_LOOKBACK_MS;
 
     const token = await accessTokenFor(staffId);
-    await refreshPending(token, staffId).catch(() => null);
-    const emails = await inboxSince(token, new Date(since).toISOString());
+    if (!backlog) await refreshPending(token, staffId).catch(() => null);
+    // Backlog mode reads the whole Inbox (newest first), not just the last few days.
+    const emails = backlog ? await inboxPage(token, null, 500) : await inboxSince(token, new Date(since).toISOString());
 
     // With inbox triage on, "already handled" means the triage has labelled it. Otherwise: anything already suggested (accepted or dismissed included).
     const settings = await loadTriageSettings(staffId);
     const triageOn = !!settings?.enabled;
+    if (backlog && !triageOn) return { ok: false, added: 0, checked: 0, error: "Turn on inbox triage and save first." };
     const { data: known } = await db.from("docket_suggestions").select("msg_key").eq("staff_id", staffId).in("msg_key", emails.map((e) => e.id));
     const seen = triageOn ? await triageSeen(staffId, emails.map((e) => e.id)) : new Set((known ?? []).map((k) => k.msg_key));
     // Skip anything you've already replied to: a message you sent in the same conversation after it arrived.
-    const sent = await sentSince(token, new Date(since).toISOString()).catch(() => new Map<string, string>());
+    const oldest = emails.map((e) => e.receivedAt).filter(Boolean).sort()[0];
+    const sentFrom = backlog && oldest ? Math.max(Date.parse(oldest), now - 120 * 86400000) : since;
+    const sent = await sentSince(token, new Date(sentFrom).toISOString()).catch(() => new Map<string, string>());
     const answered = (e: MailItem) => {
       const when = e.conversationId ? sent.get(e.conversationId) : undefined;
       return !!when && when > e.receivedAt;
     };
-    const fresh = emails.filter((e) => !seen.has(e.id) && !answered(e) && !isHubNotice(e)).slice(0, 60);
+    const unseen = emails.filter((e) => !seen.has(e.id) && !isHubNotice(e));
+    const candidates = unseen.filter((e) => !answered(e));
+    const fresh = candidates.slice(0, backlog ? backlog.limit : 60);
+    const skippedAnswered = unseen.length - candidates.length;
 
     let added = 0;
     let decisions = new Map<string, Decision>();
@@ -139,7 +153,8 @@ export async function scanInbox(staffId: string, force = false): Promise<ScanRes
     let triageCounts: Record<Label, number> | undefined;
     let triageNote: string | null = null;
     if (triageOn && settings && decisions.size > 0) {
-      const r = await applyTriage({ token, staffId, emails: fresh, decisions, settings, roster, checked: fresh.length });
+      const draftSince = backlog ? new Date(now - BACKLOG_DRAFT_DAYS * 86400000).toISOString() : undefined;
+      const r = await applyTriage({ token, staffId, emails: fresh, decisions, settings, roster, checked: fresh.length, draftSince });
       triageCounts = r.counts;
       if (r.notes.some((n) => n.startsWith("Outlook needs to be reconnected"))) triageNote = "Outlook needs to be reconnected so labels and drafts can be saved.";
     }
@@ -147,6 +162,10 @@ export async function scanInbox(staffId: string, force = false): Promise<ScanRes
     // Needs Me / Delegate emails the person has since replied to or forwarded get filed away.
     if (triageOn && settings?.file_sent) await fileSentItems(token, staffId).catch(() => 0);
 
+    if (backlog) {
+      const handled = triageCounts ? triageCounts.needs_me + triageCounts.delegate + triageCounts.fyi + triageCounts.low : 0;
+      return { ok: true, added, checked: emails.length, triage: triageCounts, processed: handled, remaining: Math.max(0, candidates.length - handled), skippedAnswered };
+    }
     await db.from("docket_ms_connections").update({ last_scan_at: new Date(now).toISOString(), last_error: triageNote }).eq("staff_id", staffId);
     return { ok: true, added, checked: emails.length, triage: triageCounts };
   } catch (e) {

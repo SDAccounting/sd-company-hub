@@ -174,8 +174,10 @@ export async function applyTriage(args: {
   settings: TriageSettings;
   roster: Person[];
   checked: number;
+  /** Only save reply/forward drafts for mail received since this time (used when sorting a backlog). */
+  draftSince?: string;
 }): Promise<{ counts: Record<Label, number>; items: TriageItem[]; needsMe: Decision[]; notes: string[] }> {
-  const { token, staffId, emails, decisions, settings, roster, checked } = args;
+  const { token, staffId, emails, decisions, settings, roster, checked, draftSince } = args;
   const db = createAdminClient();
   const counts: Record<Label, number> = { needs_me: 0, delegate: 0, fyi: 0, low: 0 };
   const items: TriageItem[] = [];
@@ -205,7 +207,7 @@ export async function applyTriage(args: {
         const catErr = await addCategory(token, e.id, cat);
         if (catErr === "NEEDS_RECONNECT") reconnect = true;
 
-        if (settings.make_drafts && !reconnect) {
+        if (settings.make_drafts && !reconnect && (!draftSince || !e.receivedAt || e.receivedAt >= draftSince)) {
           if (d.label === "needs_me" && d.reply) {
             const signed = d.reply + (settings.sign_off ? `\n\n${settings.sign_off}` : "");
             const r = await createReplyDraft(token, e.id, signed);

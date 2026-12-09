@@ -3,8 +3,10 @@ import { createClient } from "@/lib/supabase/server";
 import { getStaffAccess } from "@/lib/access";
 import { LABEL_NAME, type Label, type TriageItem } from "@/lib/docket-triage";
 import { TriageForm, type TriageFormValues } from "./triage-form";
+import { BacklogButton } from "./backlog-button";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const DEFAULTS: TriageFormValues = {
   enabled: false, vip_list: "", routing_rules: "", always_needs_me: "", always_low: "",
@@ -35,6 +37,8 @@ export default async function TriagePage() {
       </p>
 
       <div className="mt-4"><TriageForm v={{ ...DEFAULTS, ...(s ?? {}) }} /></div>
+
+      <BacklogButton enabled={!!s?.enabled} />
 
       <h2 className="mt-8 text-sm font-semibold text-slate-900">Last summary</h2>
       {!last ? (
