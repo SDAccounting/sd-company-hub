@@ -108,11 +108,13 @@ export async function scanInbox(staffId: string, force = false, opts?: { backlog
     let added = 0;
     let decisions = new Map<string, Decision>();
     let roster: Awaited<ReturnType<typeof loadRoster>> = [];
+    let meName = "";
     if (fresh.length > 0) {
       let picks: Pick[];
       if (triageOn && settings) {
         const { data: meRow } = await db.from("staff").select("full_name, email").eq("id", staffId).maybeSingle<{ full_name: string; email: string }>();
         roster = await loadRoster(staffId);
+        meName = meRow?.full_name ?? "";
         decisions = await classifyEmails(fresh, settings, { name: meRow?.full_name ?? "the user", email: meRow?.email ?? "" }, roster);
         // Needs Me emails become the usual Docket cards.
         picks = fresh.flatMap((e, i) => {
@@ -154,7 +156,7 @@ export async function scanInbox(staffId: string, force = false, opts?: { backlog
     let triageNote: string | null = null;
     if (triageOn && settings && decisions.size > 0) {
       const draftSince = backlog ? new Date(now - BACKLOG_DRAFT_DAYS * 86400000).toISOString() : undefined;
-      const r = await applyTriage({ token, staffId, emails: fresh, decisions, settings, roster, checked: fresh.length, draftSince });
+      const r = await applyTriage({ token, staffId, emails: fresh, decisions, settings, roster, checked: fresh.length, draftSince, meName });
       triageCounts = r.counts;
       if (r.notes.some((n) => n.startsWith("Outlook needs to be reconnected"))) triageNote = "Outlook needs to be reconnected so labels and drafts can be saved.";
     }

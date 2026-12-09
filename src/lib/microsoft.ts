@@ -390,3 +390,21 @@ export async function messageFolder(token: string, messageId: string): Promise<s
   if (r.status === 404) return "gone";
   return r.ok ? r.json?.parentFolderId ?? null : null;
 }
+
+/**
+ * The text of one message (plain text, quoted earlier replies cut off), up to `max` characters.
+ * Returns "" if it can't be read.
+ */
+export async function getMailBody(token: string, messageId: string, max = 4000): Promise<string> {
+  const res = await fetch(`https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(messageId)}?$select=body`, {
+    headers: { Authorization: `Bearer ${token}`, Prefer: 'outlook.body-content-type="text"' },
+    cache: "no-store",
+  });
+  if (!res.ok) return "";
+  const j = (await res.json()) as { body?: { content?: string } };
+  let text = (j.body?.content ?? "").replace(/\r/g, "");
+  // Cut the quoted thread below the newest message.
+  const cut = text.search(/\n\s*(-{2,}\s*Original Message|From:\s.+\n\s*(Sent|Date):|On .{5,120} wrote:)/i);
+  if (cut > 200) text = text.slice(0, cut);
+  return text.replace(/\n{3,}/g, "\n\n").trim().slice(0, max);
+}

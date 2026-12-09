@@ -11,6 +11,7 @@ export interface TriageFormValues {
   always_low: string;
   voice: string;
   sign_off: string;
+  reply_notes: string;
   make_drafts: boolean;
   archive_fyi_low: boolean;
   file_sent: boolean;
@@ -52,6 +53,16 @@ export function TriageForm({ v }: { v: TriageFormValues }) {
         <label className="block text-xs text-slate-500">
           Sign-off
           <input name="sign_off" defaultValue={v.sign_off} placeholder="Thanks, Brad" className={box} />
+        </label>
+        <label className="block text-xs text-slate-500 md:col-span-2">
+          How I answer common requests (optional, but it makes the drafts much better)
+          <textarea
+            name="reply_notes"
+            rows={4}
+            defaultValue={v.reply_notes}
+            placeholder="Document requests: ask them to upload to their Dropbox folder. Pricing questions: offer a 15 minute call before quoting. CRA letters: ask for a PDF of the whole letter."
+            className={box}
+          />
         </label>
         <label className="block text-xs text-slate-500">
           Outlook label prefix

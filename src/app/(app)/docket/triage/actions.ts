@@ -21,6 +21,7 @@ export async function saveTriageSettings(_prev: unknown, formData: FormData): Pr
       always_low: text(formData, "always_low", 1000),
       voice: text(formData, "voice", 120) || "warm, direct, brief",
       sign_off: text(formData, "sign_off", 200),
+      reply_notes: text(formData, "reply_notes", 2000),
       make_drafts: formData.get("make_drafts") === "on",
       archive_fyi_low: formData.get("archive_fyi_low") === "on",
       file_sent: formData.get("file_sent") === "on",
