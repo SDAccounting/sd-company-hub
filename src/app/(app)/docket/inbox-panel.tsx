@@ -130,7 +130,10 @@ export function InboxPanel({
           From your inbox
           <span className="rounded-full bg-emerald-700 px-2 py-0.5 font-mono text-xs text-white">{suggestions.length}</span>
           <span className="text-xs font-normal text-slate-400">emails that look like they&apos;re waiting on you</span>
-          <span className="ml-auto flex items-center gap-2" onClick={(e) => e.preventDefault()}>
+          <a href="/docket/triage" className="ml-auto text-xs font-medium text-emerald-800 underline hover:text-emerald-950">
+            Inbox triage settings
+          </a>
+          <span className="flex items-center gap-2" onClick={(e) => e.preventDefault()}>
             <button
               disabled={pending}
               onClick={() => run(scanNow)}
