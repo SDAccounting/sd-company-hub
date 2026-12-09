@@ -9,16 +9,17 @@ export const FREQUENCIES: { value: Frequency; label: string }[] = [
   { value: "one_off", label: "One-off" },
 ];
 
+/** The merged Transaction Review + Account Reconciliation category. */
+export const RECON_PHASE = "Transaction Review & Reconciliation";
+
 export const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** Phases in checklist order, with where a new task in that phase starts. */
 export const CLOSE_PHASES: { name: string; start: number }[] = [
   { name: "Intake", start: 30 },
   { name: "Pre-Close", start: 110 },
-  { name: "Transaction Review", start: 210 },
-  { name: "Account Reconciliation", start: 490 },
+  { name: "Transaction Review & Reconciliation", start: 210 },
   { name: "Payroll", start: 900 },
-  { name: "Tax & Filings", start: 900 },
   { name: "Final Review", start: 650 },
   { name: "Wrap-up", start: 710 },
   { name: "Additional Items", start: 900 },
@@ -120,7 +121,7 @@ export const DUE_BASIS_LABEL: Record<DueBasis, string> = {
 /** Which date a task hangs off when none is chosen. */
 export function defaultDueBasis(phase: string): DueBasis {
   if (phase === "Intake") return "statement";
-  if (phase === "Pre-Close" || phase === "Transaction Review") return "categorize";
+  if (phase === "Pre-Close" || phase === RECON_PHASE) return "categorize";
   return "close";
 }
 

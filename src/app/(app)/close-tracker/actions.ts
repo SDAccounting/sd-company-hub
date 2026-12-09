@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { closeMonthDate } from "@/lib/close-tracker";
 import { loadCategories } from "@/lib/close-categories";
+import { RECON_PHASE } from "@/lib/close-schedule";
 import { itemsForTask, makeDueFor, type NewItem, type TaskRow } from "@/lib/close-build";
 import type { CloseStatus } from "@/lib/types";
 
@@ -135,11 +136,11 @@ export async function startClose(clientId: string) {
       claude_skill: a.claude_skill,
     });
     newItems.push({
-      phase: "Account Reconciliation",
+      phase: RECON_PHASE,
       title: `Reconcile ${label}`,
       sort_order: 400 + index,
       role: "preparer",
-      due_date: dueFor("Account Reconciliation", "close", 0, a.statement_day, a.categorize_day, a.close_day),
+      due_date: dueFor(RECON_PHASE, "close", 0, a.statement_day, a.categorize_day, a.close_day),
       how_to: null,
       claude_skill: null,
       checklist: [
@@ -150,11 +151,11 @@ export async function startClose(clientId: string) {
   });
   if (accountList.length === 0) {
     newItems.push({
-      phase: "Account Reconciliation",
+      phase: RECON_PHASE,
       title: "Reconcile all bank, credit card and loan accounts (no accounts are listed for this client yet)",
       sort_order: 400,
       role: "preparer",
-      due_date: dueFor("Account Reconciliation", "close", 0),
+      due_date: dueFor(RECON_PHASE, "close", 0),
       how_to: null,
       claude_skill: null,
     });

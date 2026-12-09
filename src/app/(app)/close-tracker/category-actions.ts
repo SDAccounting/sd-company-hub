@@ -75,3 +75,12 @@ export async function deleteCategory(name: string): Promise<Result> {
   refresh();
   return {};
 }
+
+export async function setCategorySoonDays(name: string, days: number): Promise<Result> {
+  const n = Math.max(0, Math.min(90, Math.round(days)));
+  const supabase = await createClient();
+  const { error } = await supabase.from("close_categories").update({ soon_days: n }).eq("name", name);
+  if (error) return { error: error.message.includes("soon_days") ? "Run migration 0044 in Supabase first." : error.message };
+  refresh();
+  return {};
+}

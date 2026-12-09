@@ -79,11 +79,11 @@ export default async function ClientClosePage({
     .eq("client_id", clientId)
     .eq("active", true);
   const extraById = new Map((extras ?? []).map((e) => [e.id as string, e as { frequency: Frequency; only_months: number[] | null; anchor_date: string | null; once_month: string | null; due_basis: DueBasis | null; due_offset_days: number; due_day: number | null }]));
-  const soonLimit = (() => {
+  const soonLimitFor = (days: number) => {
     const d = new Date();
-    d.setDate(d.getDate() + 7);
+    d.setDate(d.getDate() + days);
     return d.toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
-  })();
+  };
 
   return (
     <div className="space-y-4">
@@ -165,8 +165,9 @@ export default async function ClientClosePage({
             );
             const mine = (items ?? []).filter((i) => i.phase === phase);
             // Due soon = overdue or due within a week; later = further out; completed = ticked off.
-            const soon = mine.filter((i) => !i.is_done && (!i.due_date || i.due_date <= soonLimit));
-            const later = mine.filter((i) => !i.is_done && i.due_date && i.due_date > soonLimit);
+            const limit = soonLimitFor(cats.find((c) => c.name === phase)?.soon_days ?? 7);
+            const soon = mine.filter((i) => !i.is_done && (!i.due_date || i.due_date <= limit));
+            const later = mine.filter((i) => !i.is_done && i.due_date && i.due_date > limit);
             const done = mine.filter((i) => i.is_done);
             return (
               <ChecklistSection

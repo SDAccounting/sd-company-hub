@@ -9,22 +9,24 @@ export interface CloseCategory {
   sort_order: number;
   sort_start: number;
   due_basis: "statement" | "categorize" | "close" | null;
+  /** How many days ahead a task counts as "due soon" (default 7). */
+  soon_days?: number | null;
 }
 
 export const FALLBACK_CATEGORIES: CloseCategory[] = [
+  { name: "Tax Prep & Payment", sort_order: 5, sort_start: 920, due_basis: "close", soon_days: 14 },
   { name: "Intake", sort_order: 10, sort_start: 30, due_basis: "statement" },
   { name: "Pre-Close", sort_order: 20, sort_start: 110, due_basis: "categorize" },
-  { name: "Transaction Review", sort_order: 30, sort_start: 210, due_basis: "categorize" },
-  { name: "Account Reconciliation", sort_order: 40, sort_start: 490, due_basis: "close" },
+  { name: "Transaction Review & Reconciliation", sort_order: 30, sort_start: 210, due_basis: "categorize" },
   { name: "Payroll", sort_order: 50, sort_start: 900, due_basis: "close" },
-  { name: "Tax & Filings", sort_order: 60, sort_start: 900, due_basis: "close" },
   { name: "Final Review", sort_order: 70, sort_start: 650, due_basis: "close" },
   { name: "Wrap-up", sort_order: 80, sort_start: 710, due_basis: "close" },
   { name: "Additional Items", sort_order: 90, sort_start: 900, due_basis: "close" },
 ];
 
 export async function loadCategories(supabase: SupabaseClient): Promise<CloseCategory[]> {
-  const { data, error } = await supabase.from("close_categories").select("name, sort_order, sort_start, due_basis").order("sort_order");
+  let { data, error }: { data: unknown[] | null; error: unknown } = await supabase.from("close_categories").select("name, sort_order, sort_start, due_basis, soon_days").order("sort_order");
+  if (error) ({ data, error } = await supabase.from("close_categories").select("name, sort_order, sort_start, due_basis").order("sort_order")); // soon_days column not added yet
   if (error || !data || data.length === 0) return FALLBACK_CATEGORIES;
   return data as CloseCategory[];
 }

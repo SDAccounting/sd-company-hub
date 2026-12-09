@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useCategories } from "./categories-context";
-import { addCategory, deleteCategory, moveCategory, renameCategory, setCategoryBasis } from "./category-actions";
+import { addCategory, deleteCategory, moveCategory, renameCategory, setCategoryBasis, setCategorySoonDays } from "./category-actions";
 import { DUE_BASIS_LABEL } from "@/lib/close-schedule";
 
 const inputCls = "rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-900";
@@ -59,6 +59,19 @@ export function CategoryManager() {
                     </option>
                   ))}
                 </select>
+                <label className="flex items-center gap-1 text-xs text-slate-500" title="Tasks due within this many days (or overdue) show under Due soon">
+                  Due soon within
+                  <input
+                    type="number"
+                    min={0}
+                    max={90}
+                    defaultValue={c.soon_days ?? 7}
+                    disabled={pending}
+                    onBlur={(e) => Number(e.target.value) !== (c.soon_days ?? 7) && run(() => setCategorySoonDays(c.name, Number(e.target.value)))}
+                    className={`${inputCls} w-16`}
+                  />
+                  days
+                </label>
                 <button className={btnCls} disabled={pending || i === 0} onClick={() => run(() => moveCategory(c.name, "up"))} title="Move up">
                   ↑
                 </button>
