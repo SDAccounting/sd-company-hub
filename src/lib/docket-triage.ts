@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { addCategory, archiveMail, createForwardDraft, createReplyDraft, type MailItem } from "@/lib/microsoft";
+import { addCategory, createForwardDraft, createReplyDraft, moveMail, type MailItem } from "@/lib/microsoft";
+import { archiveDest, pickDestinations, type Dest } from "@/lib/docket-triage-file";
 
 // Inbox triage: sorts each new email into Needs Me / Delegate / FYI / Low, saves reply and forward
 // DRAFTS in the person's Outlook, labels the email with an Outlook category, and (only if they opted in)
@@ -21,7 +22,10 @@ export interface TriageSettings {
   voice: string;
   sign_off: string;
   make_drafts: boolean;
-  archive_fyi_low: boolean;
+  archive_fyi_low: boolean; // file FYI and Low emails automatically
+  file_sent: boolean; // file Needs Me / Delegate emails once the reply or forward is sent
+  briefing_email: boolean;
+  last_briefing_at: string | null;
   label_prefix: string;
 }
 
@@ -155,6 +159,7 @@ export interface TriageItem {
   unsure: boolean;
   draft: "reply" | "forward" | "failed" | "none";
   archived: boolean;
+  filedTo: string;
 }
 
 /**
@@ -178,6 +183,12 @@ export async function applyTriage(args: {
   const needsMe: Decision[] = [];
   let reconnect = false;
 
+  // FYI goes to a folder this person already uses for that sender or client, else Archive. Low always goes to Archive.
+  // Anything with a deadline, or that the sorter was unsure about, stays in the Inbox.
+  const fileable = (d: Decision | undefined) => !!d && settings.archive_fyi_low && (d.label === "fyi" || d.label === "low") && !d.deadline && !d.unsure;
+  const fyiMails = emails.filter((e) => fileable(decisions.get(e.id)) && decisions.get(e.id)!.label === "fyi");
+  const dests: Map<string, Dest> = fyiMails.length ? await pickDestinations(token, staffId, fyiMails).catch(() => new Map<string, Dest>()) : new Map<string, Dest>();
+
   for (const e of emails) {
     const d = decisions.get(e.id);
     if (!d) continue;
@@ -186,6 +197,7 @@ export async function applyTriage(args: {
 
     let draft: TriageItem["draft"] = "none";
     let archived = false;
+    let filedTo = "";
     let delegateName = "";
     try {
       if (!reconnect) {
@@ -210,8 +222,14 @@ export async function applyTriage(args: {
           }
         }
 
-        if (settings.archive_fyi_low && (d.label === "fyi" || d.label === "low") && !d.deadline && !d.unsure && !reconnect) {
-          archived = (await archiveMail(token, e.id)) === null;
+        if (fileable(d) && !reconnect) {
+          const dest = d.label === "fyi" ? dests.get(e.id) ?? archiveDest() : archiveDest();
+          const moved = await moveMail(token, e.id, dest.id);
+          if (moved.error === "NEEDS_RECONNECT") reconnect = true;
+          else if (!moved.error) {
+            archived = true;
+            filedTo = dest.path;
+          }
         }
       }
     } catch (err) {
@@ -219,7 +237,25 @@ export async function applyTriage(args: {
     }
 
     if (reconnect) break; // permission missing: stop touching the mailbox and don't mark the rest handled
-    await db.from("docket_triage_seen").upsert({ staff_id: staffId, msg_key: e.id, label: d.label, draft_made: draft === "reply" || draft === "forward" }, { onConflict: "staff_id,msg_key" });
+    await db.from("docket_triage_seen").upsert(
+      {
+        staff_id: staffId,
+        msg_key: e.id,
+        label: d.label,
+        draft_made: draft === "reply" || draft === "forward",
+        from_name: clip(e.fromName, 120),
+        subject: clip(e.subject, 200),
+        web_link: e.webLink || null,
+        conversation_id: e.conversationId || null,
+        received_at: e.receivedAt || null,
+        task: d.label === "needs_me" ? d.task : d.label === "delegate" ? d.note : null,
+        deadline: d.deadline || null,
+        unsure: d.unsure,
+        filed_at: filedTo ? new Date().toISOString() : null,
+        filed_path: filedTo || null,
+      },
+      { onConflict: "staff_id,msg_key" },
+    );
     items.push({
       label: d.label,
       from: e.fromName,
@@ -231,6 +267,7 @@ export async function applyTriage(args: {
       unsure: d.unsure,
       draft,
       archived,
+      filedTo,
     });
   }
 

@@ -377,3 +377,16 @@ export async function archiveMail(token: string, messageId: string): Promise<str
   const r = await moveMail(token, messageId, "archive");
   return r.error ?? null;
 }
+
+/** The id of the Inbox folder (to tell whether a message is still in it). */
+export async function inboxFolderId(token: string): Promise<string | null> {
+  const r = await graphJson<{ id?: string }>(token, "GET", "/me/mailFolders/inbox?$select=id");
+  return r.ok ? r.json?.id ?? null : null;
+}
+
+/** Which folder a message sits in. "gone" if it was deleted or moved out of reach, null if Outlook couldn't say. */
+export async function messageFolder(token: string, messageId: string): Promise<string | "gone" | null> {
+  const r = await graphJson<{ parentFolderId?: string }>(token, "GET", `/me/messages/${encodeURIComponent(messageId)}?$select=parentFolderId`);
+  if (r.status === 404) return "gone";
+  return r.ok ? r.json?.parentFolderId ?? null : null;
+}

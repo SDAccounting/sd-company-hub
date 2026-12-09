@@ -2,6 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { accessTokenFor, getMail, inboxSince, sentSince, type MailItem } from "@/lib/microsoft";
 import { suggestFolders, type Sug } from "@/lib/docket-filing";
 import { isHubNotice } from "@/lib/email-client-match";
+import { fileSentItems } from "@/lib/docket-triage-file";
 import { applyTriage, classifyEmails, loadRoster, loadTriageSettings, triageSeen, type Decision, type Label } from "@/lib/docket-triage";
 
 // The Docket's inbox scan: read what arrived, ask Claude which emails are
@@ -142,6 +143,9 @@ export async function scanInbox(staffId: string, force = false): Promise<ScanRes
       triageCounts = r.counts;
       if (r.notes.some((n) => n.startsWith("Outlook needs to be reconnected"))) triageNote = "Outlook needs to be reconnected so labels and drafts can be saved.";
     }
+
+    // Needs Me / Delegate emails the person has since replied to or forwarded get filed away.
+    if (triageOn && settings?.file_sent) await fileSentItems(token, staffId).catch(() => 0);
 
     await db.from("docket_ms_connections").update({ last_scan_at: new Date(now).toISOString(), last_error: triageNote }).eq("staff_id", staffId);
     return { ok: true, added, checked: emails.length, triage: triageCounts };

@@ -22,6 +22,8 @@ export async function saveTriageSettings(_prev: unknown, formData: FormData): Pr
       sign_off: text(formData, "sign_off", 200),
       make_drafts: formData.get("make_drafts") === "on",
       archive_fyi_low: formData.get("archive_fyi_low") === "on",
+      file_sent: formData.get("file_sent") === "on",
+      briefing_email: formData.get("briefing_email") === "on",
       label_prefix: text(formData, "label_prefix", 20),
       updated_at: new Date().toISOString(),
     },

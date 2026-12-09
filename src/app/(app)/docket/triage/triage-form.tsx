@@ -13,6 +13,8 @@ export interface TriageFormValues {
   sign_off: string;
   make_drafts: boolean;
   archive_fyi_low: boolean;
+  file_sent: boolean;
+  briefing_email: boolean;
   label_prefix: string;
 }
 
@@ -68,8 +70,22 @@ export function TriageForm({ v }: { v: TriageFormValues }) {
         <label className="flex items-start gap-2">
           <input type="checkbox" name="archive_fyi_low" defaultChecked={v.archive_fyi_low} className="mt-1" />
           <span>
-            Archive FYI and Low emails (off by default).
-            <span className="block text-xs text-slate-500">They move to your Archive folder, never to Deleted Items. Anything with a deadline, or that the sorter wasn&apos;t sure about, stays in the inbox. Try it for a few weeks with this off first.</span>
+            File FYI and Low emails automatically.
+            <span className="block text-xs text-slate-500">FYI goes to the folder you already use for that sender or client, otherwise Archive. Low always goes to Archive. Nothing goes to Deleted Items. Anything with a deadline, or that the sorter wasn&apos;t sure about, stays in the inbox. Turn on the briefing below so you can check what was filed.</span>
+          </span>
+        </label>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" name="file_sent" defaultChecked={v.file_sent} className="mt-1" />
+          <span>
+            File Needs Me and Delegate emails after I send my reply or forward.
+            <span className="block text-xs text-slate-500">Once a message of yours in the same conversation shows in Sent Items, the original is filed the same way (known sender or client folder, otherwise Archive). Emails you already moved yourself are left alone.</span>
+          </span>
+        </label>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" name="briefing_email" defaultChecked={v.briefing_email} className="mt-1" />
+          <span>
+            Email me a briefing every weekday morning.
+            <span className="block text-xs text-slate-500">What&apos;s still waiting on you, deadlines spotted, anything the sorter wasn&apos;t sure about, and everything filed for you since the last briefing, grouped by folder. Skipped on a quiet day.</span>
           </span>
         </label>
       </div>

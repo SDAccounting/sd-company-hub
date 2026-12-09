@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { scanInbox } from "@/lib/docket-inbox";
 import { scanForFiling } from "@/lib/docket-filing";
 import { buildReminders, sendResend } from "@/lib/remit-reminders";
+import { sendTriageBriefing } from "@/lib/docket-briefing";
 
 // The weekday morning job: everyone's Docket inbox check, then the remittance
 // reminder emails. Vercel only schedules in UTC, so vercel.json runs this at
@@ -36,6 +37,12 @@ export async function GET(request: Request) {
     await scanForFiling(p.staff_id, "new").catch(() => null);
   }
 
+  // 1b. Inbox triage briefing emails (only for people who switched them on).
+  const briefings: { staffId: string; sent: boolean; reason?: string }[] = [];
+  for (const p of people ?? []) {
+    briefings.push({ staffId: p.staff_id, ...(await sendTriageBriefing(p.staff_id).catch((e) => ({ sent: false, reason: e instanceof Error ? e.message : "failed" }))) });
+  }
+
   // 2. Remittance reminder emails.
   const reminders: { to: string; items: number; sent: boolean; error?: string }[] = [];
   try {
@@ -48,5 +55,5 @@ export async function GET(request: Request) {
     reminders.push({ to: "(all)", items: 0, sent: false, error: e instanceof Error ? e.message : "Couldn't build the reminders." });
   }
 
-  return NextResponse.json({ ok: true, torontoHour: hour, scans, reminders });
+  return NextResponse.json({ ok: true, torontoHour: hour, scans, briefings, reminders });
 }

@@ -1,0 +1,87 @@
+import { createAdminClient } from "@/lib/supabase/admin";
+import { suggestFolders } from "@/lib/docket-filing";
+import { getMail, inboxFolderId, messageFolder, moveMail, sentSince, type MailItem } from "@/lib/microsoft";
+
+// Where handled email goes. Only ever a move: never Deleted Items. A folder is used only when it's a
+// confident match (where this person already files that sender, or the Hub client the email is about);
+// everything else goes to Archive, so nothing is scattered into a guessed folder.
+
+export interface Dest { id: string; path: string }
+const ARCHIVE: Dest = { id: "archive", path: "Archive" };
+
+/** FYI mail may go to a known sender/client folder; Low mail (marketing) always goes to Archive. */
+export async function pickDestinations(token: string, staffId: string, emails: MailItem[]): Promise<Map<string, Dest>> {
+  const out = new Map<string, Dest>();
+  if (emails.length === 0) return out;
+  let sugs: Awaited<ReturnType<typeof suggestFolders>>["sugs"] = [];
+  try {
+    sugs = (await suggestFolders(token, staffId, emails)).sugs;
+  } catch {
+    sugs = [];
+  }
+  emails.forEach((e, i) => {
+    const s = sugs[i];
+    const confident = s && s.folderId && s.path && s.folderId !== "deleteditems" && (s.reason === "sender" || s.reason === "client");
+    out.set(e.id, confident ? { id: s.folderId as string, path: s.path as string } : ARCHIVE);
+  });
+  return out;
+}
+
+export const archiveDest = (): Dest => ARCHIVE;
+
+/**
+ * Files Needs Me and Delegate emails once the person has sent their reply or forward (a message of theirs
+ * in the same conversation, sent after the original arrived). An email no longer in the Inbox is left
+ * alone and just marked done. Returns how many were filed.
+ */
+export async function fileSentItems(token: string, staffId: string): Promise<number> {
+  const db = createAdminClient();
+  const since = new Date(Date.now() - 14 * 86400000).toISOString();
+  const { data } = await db
+    .from("docket_triage_seen")
+    .select("msg_key, conversation_id, received_at")
+    .eq("staff_id", staffId)
+    .in("label", ["needs_me", "delegate"])
+    .is("filed_at", null)
+    .gte("created_at", since)
+    .not("conversation_id", "is", null)
+    .not("received_at", "is", null)
+    .limit(100);
+  const rows = (data ?? []) as { msg_key: string; conversation_id: string; received_at: string }[];
+  if (rows.length === 0) return 0;
+
+  const earliest = rows.map((r) => r.received_at).sort()[0];
+  const sent = await sentSince(token, new Date(earliest).toISOString());
+  const answered = rows.filter((r) => {
+    const w = sent.get(r.conversation_id);
+    return !!w && w > r.received_at;
+  });
+  if (answered.length === 0) return 0;
+
+  const inbox = await inboxFolderId(token);
+  const now = () => new Date().toISOString();
+  const toMove: { row: (typeof rows)[number]; mail: MailItem }[] = [];
+  for (const r of answered) {
+    const where = await messageFolder(token, r.msg_key);
+    if (where === null) continue; // couldn't tell: try again next time
+    if (where === "gone" || (inbox && where !== inbox)) {
+      await db.from("docket_triage_seen").update({ filed_at: now(), filed_path: where === "gone" ? "(no longer in your mailbox)" : "(you already filed it)" }).eq("staff_id", staffId).eq("msg_key", r.msg_key);
+      continue;
+    }
+    const mail = await getMail(token, r.msg_key);
+    if (mail) toMove.push({ row: r, mail });
+  }
+  if (toMove.length === 0) return 0;
+
+  const dests = await pickDestinations(token, staffId, toMove.map((m) => m.mail));
+  let filed = 0;
+  for (const { row, mail } of toMove) {
+    const d = dests.get(mail.id) ?? ARCHIVE;
+    const moved = await moveMail(token, row.msg_key, d.id);
+    if (moved.error === "NEEDS_RECONNECT") break;
+    if (moved.error) continue;
+    await db.from("docket_triage_seen").update({ filed_at: now(), filed_path: d.path }).eq("staff_id", staffId).eq("msg_key", row.msg_key);
+    filed++;
+  }
+  return filed;
+}

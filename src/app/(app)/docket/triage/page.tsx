@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 const DEFAULTS: TriageFormValues = {
   enabled: false, vip_list: "", routing_rules: "", always_needs_me: "", always_low: "",
-  voice: "warm, direct, brief", sign_off: "", make_drafts: true, archive_fyi_low: false, label_prefix: "AI/",
+  voice: "warm, direct, brief", sign_off: "", make_drafts: true, archive_fyi_low: false, file_sent: false, briefing_email: false, label_prefix: "AI/",
 };
 
 interface Run { id: string; run_at: string; checked: number; counts: Record<Label, number>; items: TriageItem[]; notes: string | null }
