@@ -39,12 +39,22 @@ export default async function TimesheetPage({
   const targetStaffId = viewed?.id ?? access.staff.id;
   const weekHref = (w: string) => `/timesheet?week=${w}${viewed ? `&staff=${viewed.id}` : ""}`;
 
-  const { data: clients } = await supabase
+  // Clients with timesheet-only sub-clients (e.g. Christmas Decor / NiteTime Decor) are picked by their parts.
+  // If the timesheet_split_of column isn't there yet, fall back to plain active clients.
+  type PickRow = Pick<Client, "id" | "display_name"> & { timesheet_split_of?: string | null };
+  const split = await supabase
     .from("clients")
-    .select("id, display_name")
-    .eq("status", "active")
+    .select("id, display_name, timesheet_split_of")
+    .or("status.eq.active,timesheet_split_of.not.is.null")
     .order("display_name")
-    .returns<Pick<Client, "id" | "display_name">[]>();
+    .returns<PickRow[]>();
+  const clients: PickRow[] = split.error
+    ? ((
+        await supabase.from("clients").select("id, display_name").eq("status", "active").order("display_name").returns<PickRow[]>()
+      ).data ?? [])
+    : (split.data ?? []);
+  const splitParents = new Set(clients.map((c) => c.timesheet_split_of).filter(Boolean));
+  const pickable = clients.filter((c) => !splitParents.has(c.id));
 
   const { data: categories } = await supabase
     .from("timesheet_categories")
@@ -132,7 +142,7 @@ export default async function TimesheetPage({
           : null
       }
       selectedStaffId={viewed?.id ?? ""}
-      clients={(clients ?? []).map((c) => ({ id: c.id, name: c.display_name }))}
+      clients={pickable.map((c) => ({ id: c.id, name: c.display_name }))}
       categories={(categories ?? []).map((c) => ({ id: c.id, name: c.name, active: c.active }))}
       entries={entries ?? []}
       todayIso={todayISO()}
