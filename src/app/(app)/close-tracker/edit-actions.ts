@@ -119,6 +119,7 @@ export async function saveTask(scope: TaskScope, id: string | null, input: TaskI
     sortOrder = rows && rows.length > 0 ? rows[0].sort_order + 10 : fallback;
   }
 
+  let titleOverride: string | undefined; // a repeating weekly task keeps its dated name
   // Close page edits that also change the standing task behind it ("apply to every future month"),
   // or add a new repeating task from the close page.
   if (scope.kind === "close" && input.applyToSeries) {
@@ -145,10 +146,45 @@ export async function saveTask(scope: TaskScope, id: string | null, input: TaskI
       once_month: input.once_month || null,
     };
     if (id) {
-      const { data: item } = await supabase.from("close_checklist_items").select("source_extra_id").eq("id", id).maybeSingle();
+      const { data: item } = await supabase
+        .from("close_checklist_items")
+        .select("source_extra_id, source_template_item_id, source_account_id, source_account_kind, sort_order")
+        .eq("id", id)
+        .maybeSingle();
       if (item?.source_extra_id) {
         const { error } = await admin.from("client_close_extra_tasks").update(seriesRow).eq("id", item.source_extra_id);
         if (error) return { error: error.message };
+      } else if (item) {
+        // A master-checklist or account-generated task: give this client their own standing task that takes
+        // over from it, so the task can repeat on its own schedule from now on.
+        const { data: extra, error } = await admin
+          .from("client_close_extra_tasks")
+          .insert({
+            client_id: scope.clientId,
+            sort_order: item.sort_order,
+            ...seriesRow,
+            replaces_template_item_id: item.source_template_item_id ?? null,
+            replaces_account_id: item.source_account_id ?? null,
+            replaces_account_kind: item.source_account_kind ?? null,
+          })
+          .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, due_day, assignee_staff_id, how_to, claude_skill, checklist")
+          .single<TaskRow>();
+        if (error || !extra) return { error: error?.message ?? "Couldn't save the task." };
+        const { data: close } = await supabase.from("client_closes").select("month_date").eq("id", scope.closeId).maybeSingle<{ month_date: string }>();
+        const { data: client } = await supabase.from("clients").select("categorize_day, close_day").eq("id", scope.clientId).maybeSingle<{ categorize_day: number | null; close_day: number | null }>();
+        const extraLink: Record<string, unknown> = { source_extra_id: extra.id };
+        if (close) {
+          const dueFor = makeDueFor(await loadCategories(supabase), close.month_date, client?.categorize_day ?? 7, client?.close_day ?? 25);
+          const made = itemsForTask(extra, close.month_date, dueFor, "extra");
+          // This task becomes the first occurrence; weekly/biweekly repeats add the rest of this month's.
+          if (made.length > 0) titleOverride = made[0].title;
+          if (made.length > 1) {
+            const { error: insErr } = await supabase.from("close_checklist_items").insert(made.slice(1).map((m) => ({ close_id: scope.closeId, ...m })));
+            if (insErr) return { error: insErr.message };
+          }
+        }
+        const { error: linkErr } = await supabase.from("close_checklist_items").update(extraLink).eq("id", id);
+        if (linkErr) return { error: linkErr.message };
       }
     } else {
       const { data: extra, error } = await admin
@@ -177,7 +213,7 @@ export async function saveTask(scope: TaskScope, id: string | null, input: TaskI
   if (id) {
     const { error } = await supabase
       .from(table)
-      .update({ phase: input.phase, title, ...schedule, ...(sortOrder !== undefined ? { sort_order: sortOrder } : {}) })
+      .update({ phase: input.phase, title: titleOverride ?? title, ...schedule, ...(sortOrder !== undefined ? { sort_order: sortOrder } : {}) })
       .eq("id", id);
     if (error) return { error: error.message };
   } else {

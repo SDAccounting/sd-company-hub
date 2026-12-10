@@ -77,6 +77,16 @@ export async function startClose(clientId: string) {
     return;
   }
 
+  // Client tasks first: some take over a master-checklist task or an account's intake/reconcile step.
+  const { data: extras } = await supabase
+    .from("client_close_extra_tasks")
+    .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, due_day, assignee_staff_id, how_to, claude_skill, checklist, replaces_template_item_id, replaces_account_id, replaces_account_kind")
+    .eq("client_id", clientId)
+    .eq("active", true)
+    .returns<(TaskRow & { replaces_template_item_id: string | null; replaces_account_id: string | null; replaces_account_kind: "intake" | "reconcile" | null })[]>();
+  const replacedTemplate = new Set((extras ?? []).map((e) => e.replaces_template_item_id).filter(Boolean));
+  const replacedAccount = new Set((extras ?? []).filter((e) => e.replaces_account_id).map((e) => `${e.replaces_account_id}:${e.replaces_account_kind}`));
+
   // 1. The master checklist.
   const oneOffTemplateItemIds: string[] = [];
   if (templateId) {
@@ -87,6 +97,7 @@ export async function startClose(clientId: string) {
       .order("sort_order")
       .returns<TaskRow[]>();
     for (const item of templateItems ?? []) {
+      if (replacedTemplate.has(item.id)) continue;
       const n = pushTask(item, "template");
       if (item.frequency === "one_off" && !item.once_month && n > 0) oneOffTemplateItemIds.push(item.id);
     }
@@ -95,13 +106,14 @@ export async function startClose(clientId: string) {
   // 2. One intake step and one reconcile step per account.
   const { data: accounts } = await supabase
     .from("client_financial_accounts")
-    .select("name, last4, statement_source, statement_day, categorize_day, close_day, how_to, claude_skill, source_url")
+    .select("id, name, last4, statement_source, statement_day, categorize_day, close_day, how_to, claude_skill, source_url")
     .eq("client_id", clientId)
     .eq("active", true)
     .order("sort_order")
     .order("name")
     .returns<
       {
+        id: string;
         name: string;
         last4: string | null;
         statement_source: "bank_feed" | "we_fetch" | "client_sends" | "platform" | "other";
@@ -126,7 +138,9 @@ export async function startClose(clientId: string) {
           ? `Statement received from client: ${label}`
           : `Get ${label} statement/report`;
     const howTo = [a.how_to, a.source_url].filter(Boolean).join("\n") || null;
-    newItems.push({
+    if (!replacedAccount.has(`${a.id}:intake`)) newItems.push({
+      source_account_id: a.id,
+      source_account_kind: "intake",
       phase: "Intake",
       title: intakeTitle,
       sort_order: 10 + index,
@@ -135,7 +149,9 @@ export async function startClose(clientId: string) {
       how_to: howTo,
       claude_skill: a.claude_skill,
     });
-    newItems.push({
+    if (!replacedAccount.has(`${a.id}:reconcile`)) newItems.push({
+      source_account_id: a.id,
+      source_account_kind: "reconcile",
       phase: RECON_PHASE,
       title: `Reconcile ${label}`,
       sort_order: 400 + index,
@@ -163,12 +179,6 @@ export async function startClose(clientId: string) {
 
   // 3. Tasks specific to this client.
   const spentOneOffIds: string[] = [];
-  const { data: extras } = await supabase
-    .from("client_close_extra_tasks")
-    .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, due_day, assignee_staff_id, how_to, claude_skill, checklist")
-    .eq("client_id", clientId)
-    .eq("active", true)
-    .returns<TaskRow[]>();
   for (const extra of extras ?? []) {
     const n = pushTask(extra, "extra");
     if (extra.frequency === "one_off" && n > 0) spentOneOffIds.push(extra.id);

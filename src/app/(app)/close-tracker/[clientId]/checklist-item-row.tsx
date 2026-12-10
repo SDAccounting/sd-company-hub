@@ -64,10 +64,10 @@ export function ChecklistItemRow({
     };
     return (
       <li className="py-2.5">
-        <TaskForm scope={{ kind: "close", closeId, clientId }} initial={task} schedulable={false} seriesMode={series ? "existing" : undefined} people={people} onDone={() => setEditing(false)} />
+        <TaskForm scope={{ kind: "close", closeId, clientId }} initial={task} schedulable={false} seriesMode={series ? "existing" : "convert"} people={people} onDone={() => setEditing(false)} />
         {!series && (
           <p className="mt-1.5 text-xs text-slate-500">
-            This is a master-checklist or account task, so this changes this month only. To change how it works for every client, edit it in the{" "}
+            This task comes from the master checklist or the client's accounts. Unticked, your edits change this month only. To change it for every client, edit it in the{" "}
             <Link href="/close-tracker/template" className="underline hover:text-slate-800">
               master template
             </Link>

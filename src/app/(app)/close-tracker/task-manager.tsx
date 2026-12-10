@@ -49,7 +49,7 @@ export function TaskForm({
   initial?: EditableTask;
   schedulable: boolean;
   /** Close page only: "existing" = this live task came from a standing task (edit it for every future month); "new" = offer to make a new repeating task. */
-  seriesMode?: "existing" | "new";
+  seriesMode?: "existing" | "new" | "convert";
   people: { id: string; name: string }[];
   onDone: () => void;
 }) {
@@ -124,7 +124,11 @@ export function TaskForm({
       {seriesMode && (
         <label className="flex items-center gap-2 text-xs text-slate-600">
           <input type="checkbox" checked={applySeries} onChange={(e) => setApplySeries(e.target.checked)} className="h-3.5 w-3.5 accent-slate-900" />
-          {seriesMode === "existing" ? "Apply to every future month (untick to change this month only)" : "Repeat this task"}
+          {seriesMode === "existing"
+            ? "Apply to every future month (untick to change this month only)"
+            : seriesMode === "convert"
+              ? "Set how often this repeats for this client (weekly, monthly…) from now on"
+              : "Repeat this task"}
         </label>
       )}
 
