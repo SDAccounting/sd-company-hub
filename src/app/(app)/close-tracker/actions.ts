@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { closeMonthDate } from "@/lib/close-tracker";
 import { loadCategories } from "@/lib/close-categories";
-import { RECON_PHASE } from "@/lib/close-schedule";
 import { itemsForTask, makeDueFor, type NewItem, type TaskRow } from "@/lib/close-build";
 import type { CloseStatus } from "@/lib/types";
 
@@ -83,7 +82,7 @@ export async function startClose(clientId: string) {
     .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, due_day, assignee_staff_id, how_to, claude_skill, checklist, replaces_template_item_id, replaces_account_id, replaces_account_kind")
     .eq("client_id", clientId)
     .eq("active", true)
-    .returns<(TaskRow & { replaces_template_item_id: string | null; replaces_account_id: string | null; replaces_account_kind: "intake" | "reconcile" | null })[]>();
+    .returns<(TaskRow & { replaces_template_item_id: string | null; replaces_account_id: string | null; replaces_account_kind: "intake" | "categorize" | "reconcile" | null })[]>();
   const replacedTemplate = new Set((extras ?? []).map((e) => e.replaces_template_item_id).filter(Boolean));
   const replacedAccount = new Set((extras ?? []).filter((e) => e.replaces_account_id).map((e) => `${e.replaces_account_id}:${e.replaces_account_kind}`));
 
@@ -149,14 +148,25 @@ export async function startClose(clientId: string) {
       how_to: howTo,
       claude_skill: a.claude_skill,
     });
+    if (!replacedAccount.has(`${a.id}:categorize`)) newItems.push({
+      source_account_id: a.id,
+      source_account_kind: "categorize",
+      phase: "Monthly Bookkeeping",
+      title: `Categorize ${label}`,
+      sort_order: 300 + index,
+      role: "preparer",
+      due_date: dueFor("Monthly Bookkeeping", "categorize", 0, a.statement_day, a.categorize_day, a.close_day),
+      how_to: null,
+      claude_skill: null,
+    });
     if (!replacedAccount.has(`${a.id}:reconcile`)) newItems.push({
       source_account_id: a.id,
       source_account_kind: "reconcile",
-      phase: RECON_PHASE,
+      phase: "Monthly Bookkeeping",
       title: `Reconcile ${label}`,
       sort_order: 400 + index,
       role: "preparer",
-      due_date: dueFor(RECON_PHASE, "close", 0, a.statement_day, a.categorize_day, a.close_day),
+      due_date: dueFor("Monthly Bookkeeping", "close", 0, a.statement_day, a.categorize_day, a.close_day),
       how_to: null,
       claude_skill: null,
       checklist: [
@@ -167,11 +177,11 @@ export async function startClose(clientId: string) {
   });
   if (accountList.length === 0) {
     newItems.push({
-      phase: RECON_PHASE,
+      phase: "Monthly Bookkeeping",
       title: "Reconcile all bank, credit card and loan accounts (no accounts are listed for this client yet)",
       sort_order: 400,
       role: "preparer",
-      due_date: dueFor(RECON_PHASE, "close", 0),
+      due_date: dueFor("Monthly Bookkeeping", "close", 0),
       how_to: null,
       claude_skill: null,
     });

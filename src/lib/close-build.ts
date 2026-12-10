@@ -34,7 +34,7 @@ export type NewItem = {
   source_extra_id?: string | null;
   source_template_item_id?: string | null;
   source_account_id?: string | null;
-  source_account_kind?: "intake" | "reconcile" | null;
+  source_account_kind?: "intake" | "categorize" | "reconcile" | null;
 };
 
 export type DueFor = (phase: string, basis: DueBasis | null, offset: number, stmtDay?: number | null, catDay?: number | null, closeDay?: number | null) => string;
