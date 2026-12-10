@@ -72,13 +72,18 @@ async function followThread(staffId: string, emails: MailItem[], out: Map<string
   }
 }
 
-/** A new prospect gets their own folder under Leads, named after them (made if it isn't there yet). Null if there is no Leads folder. */
+/** A new prospect gets their own folder under Leads, named after them (made if it isn't there yet, and the Leads folder itself is made in the Inbox if you don't have one). */
 export async function leadFolder(token: string, staffId: string, name: string): Promise<Dest | null> {
   void staffId;
   try {
     const folders = await listFolders(token);
-    const leads = folders.find((f) => /(^|\/)leads$/i.test(f.path));
-    if (!leads) return null;
+    let leads: { id: string; path: string } | undefined = folders.find((f) => /(^|\/)leads$/i.test(f.path));
+    if (!leads) {
+      // No Leads folder yet: make one inside the Inbox, next to Customers.
+      const inbox = await inboxFolderId(token);
+      if (!inbox) return null;
+      leads = { id: await createSubfolder(token, inbox, "Leads"), path: "Inbox/Leads" };
+    }
     const existing = folders.find((f) => f.path.toLowerCase() === `${leads.path}/${name}`.toLowerCase());
     if (existing) return { id: existing.id, path: existing.path };
     return { id: await createSubfolder(token, leads.id, name), path: `${leads.path}/${name}` };
