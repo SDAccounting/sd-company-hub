@@ -67,7 +67,7 @@ export function ChecklistItemRow({
         <TaskForm scope={{ kind: "close", closeId, clientId }} initial={task} schedulable={false} seriesMode={series ? "existing" : "convert"} people={people} onDone={() => setEditing(false)} />
         {!series && (
           <p className="mt-1.5 text-xs text-slate-500">
-            This task comes from the master checklist or the client's accounts. Unticked, your edits change this month only. To change it for every client, edit it in the{" "}
+            This task comes from the master checklist or the client&apos;s accounts. Unticked, your edits change this month only. To change it for every client, edit it in the{" "}
             <Link href="/close-tracker/template" className="underline hover:text-slate-800">
               master template
             </Link>
