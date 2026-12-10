@@ -353,23 +353,49 @@ export async function addCategory(token: string, messageId: string, category: st
   return r.ok ? null : `Outlook said ${r.status}: ${r.text.slice(0, 120)}`;
 }
 
-/** Saves a reply to the message in the person's Drafts (not sent). `comment` goes above the quoted original. */
-export async function createReplyDraft(token: string, messageId: string, comment: string): Promise<{ id?: string; error?: string }> {
-  const r = await graphJson<{ id?: string }>(token, "POST", `/me/messages/${encodeURIComponent(messageId)}/createReply`, { comment });
-  if (r.ok) return { id: r.json?.id };
+const escHtml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Text to HTML in Calibri 11pt: blank lines make paragraphs, single line breaks stay. */
+function calibriHtml(text: string): string {
+  const style = "font-family:Calibri,sans-serif;font-size:11pt;margin:0 0 11pt 0";
+  return text
+    .trim()
+    .split(/\n\s*\n/)
+    .map((p) => `<p style="${style}">${escHtml(p.trim()).replace(/\n/g, "<br>")}</p>`)
+    .join("");
+}
+
+/** Puts our text and the signature at the top of a draft, above the quoted original, in Calibri 11. */
+async function writeDraftTop(token: string, draftId: string, text: string, signature: string): Promise<string | null> {
+  const id = encodeURIComponent(draftId);
+  const cur = await graphJson<{ body?: { content?: string } }>(token, "GET", `/me/messages/${id}?$select=body`);
+  if (!cur.ok) return `Outlook said ${cur.status}: ${cur.text.slice(0, 120)}`;
+  const html = calibriHtml(signature.trim() ? `${text.trim()}\n\n${signature.trim()}` : text);
+  const old = cur.json?.body?.content ?? "";
+  const m = old.match(/<body[^>]*>/i);
+  const content = m ? old.replace(m[0], m[0] + html) : html + old;
+  const r = await graphJson<unknown>(token, "PATCH", `/me/messages/${id}`, { body: { contentType: "html", content } });
+  return r.ok ? null : `Outlook said ${r.status}: ${r.text.slice(0, 120)}`;
+}
+
+/** Saves a reply to the message in the person's Drafts (not sent). Text, then signature, go above the quoted original. */
+export async function createReplyDraft(token: string, messageId: string, text: string, signature = ""): Promise<{ id?: string; error?: string }> {
+  const r = await graphJson<{ id?: string }>(token, "POST", `/me/messages/${encodeURIComponent(messageId)}/createReply`, {});
   if (r.status === 401 || r.status === 403) return { error: "NEEDS_RECONNECT" };
-  return { error: `Outlook said ${r.status}: ${r.text.slice(0, 120)}` };
+  if (!r.ok || !r.json?.id) return { error: `Outlook said ${r.status}: ${r.text.slice(0, 120)}` };
+  const err = await writeDraftTop(token, r.json.id, text, signature);
+  return err ? { error: err } : { id: r.json.id };
 }
 
 /** Saves a forward of the message, addressed to one person, in the person's Drafts (not sent). */
-export async function createForwardDraft(token: string, messageId: string, toEmail: string, comment: string): Promise<{ id?: string; error?: string }> {
+export async function createForwardDraft(token: string, messageId: string, toEmail: string, text: string, signature = ""): Promise<{ id?: string; error?: string }> {
   const r = await graphJson<{ id?: string }>(token, "POST", `/me/messages/${encodeURIComponent(messageId)}/createForward`, {
-    comment,
     toRecipients: [{ emailAddress: { address: toEmail } }],
   });
-  if (r.ok) return { id: r.json?.id };
   if (r.status === 401 || r.status === 403) return { error: "NEEDS_RECONNECT" };
-  return { error: `Outlook said ${r.status}: ${r.text.slice(0, 120)}` };
+  if (!r.ok || !r.json?.id) return { error: `Outlook said ${r.status}: ${r.text.slice(0, 120)}` };
+  const err = await writeDraftTop(token, r.json.id, text, signature);
+  return err ? { error: err } : { id: r.json.id };
 }
 
 /** Moves a message to the Archive folder (never to Deleted Items). */

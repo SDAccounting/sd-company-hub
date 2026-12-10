@@ -271,15 +271,14 @@ export async function applyTriage(args: {
 
         if (settings.make_drafts && !reconnect && (!draftSince || !e.receivedAt || e.receivedAt >= draftSince)) {
           if (d.label === "needs_me" && replies.get(e.id)) {
-            const signed = replies.get(e.id) + (settings.sign_off ? `\n\n${settings.sign_off}` : "");
-            const r = await createReplyDraft(token, e.id, signed);
+            const r = await createReplyDraft(token, e.id, replies.get(e.id) ?? "", settings.sign_off);
             if (r.error === "NEEDS_RECONNECT") reconnect = true;
             draft = r.id ? "reply" : "failed";
           } else if (d.label === "delegate") {
             const who = findPerson(roster, d.delegate_to);
             if (who) {
               delegateName = who.name;
-              const r = await createForwardDraft(token, e.id, who.email, `Hi ${who.name.split(/\s+/)[0]}, ${d.note || "can you take this one?"}`);
+              const r = await createForwardDraft(token, e.id, who.email, `Hi ${who.name.split(/\s+/)[0]}, ${d.note || "can you take this one?"}`, settings.sign_off);
               if (r.error === "NEEDS_RECONNECT") reconnect = true;
               draft = r.id ? "forward" : "failed";
             }

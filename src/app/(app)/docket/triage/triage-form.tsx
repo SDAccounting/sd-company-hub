@@ -51,8 +51,8 @@ export function TriageForm({ v }: { v: TriageFormValues }) {
           <input name="voice" defaultValue={v.voice} className={box} />
         </label>
         <label className="block text-xs text-slate-500">
-          Sign-off
-          <input name="sign_off" defaultValue={v.sign_off} placeholder="Thanks, Brad" className={box} />
+          Signature (added under every draft, you can use several lines)
+          <textarea name="sign_off" rows={5} defaultValue={v.sign_off} placeholder="Thanks, Brad" className={box} />
         </label>
         <label className="block text-xs text-slate-500 md:col-span-2">
           How I answer common requests (optional, but it makes the drafts much better)
