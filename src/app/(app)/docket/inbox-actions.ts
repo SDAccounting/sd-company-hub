@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStaffAccess } from "@/lib/access";
-import { accessTokenFor, clientFolderId, createSubfolder, forwardMail, graphJson, listFolders, moveMail, searchMail, type MailItem, type OutlookFolder } from "@/lib/microsoft";
+import { accessTokenFor, clientFolderId, createSubfolder, forwardMail, graphJson, inboxFolderId, listFolders, messageFolder, moveMail, searchMail, type MailItem, type OutlookFolder } from "@/lib/microsoft";
 import { closeMonthDate, formatMonthLabel } from "@/lib/close-tracker";
 import { scanForFiling } from "@/lib/docket-filing";
 import { isInternalSender, learnSender, loadClientIndex, suggestClient } from "@/lib/email-client-match";
@@ -532,14 +532,44 @@ export async function fileMany(items: { suggestionId: string; target: FileTarget
   return { done, failed };
 }
 
-/** Clears the cards that are already filed (their email has moved), so only what still needs a decision is left. */
+/**
+ * Refresh: clears every card whose email is no longer in the Inbox (filed here, filed by hand in Outlook,
+ * filed by triage, or deleted), so only what still needs a decision is left. Moves and deletes nothing.
+ */
 export async function clearFiledSuggestions(): Promise<{ message?: string; error?: string }> {
   const staff = await me();
   if (!staff) return { error: "Not signed in." };
   const supabase = await createClient();
-  const { data, error } = await supabase.from("docket_suggestions").update({ status: "dismissed" }).eq("staff_id", staff.id).eq("status", "pending").not("filed_at", "is", null).select("id");
+
+  // 1. Cards already filed from the Docket.
+  const { data: viaDocket, error } = await supabase.from("docket_suggestions").update({ status: "dismissed" }).eq("staff_id", staff.id).eq("status", "pending").not("filed_at", "is", null).select("id");
   if (error) return { error: error.message };
+  let cleared = viaDocket?.length ?? 0;
+
+  // 2. Cards whose email has left the Inbox some other way: ask Outlook where each one is now.
+  try {
+    const token = await accessTokenFor(staff.id);
+    const inbox = await inboxFolderId(token);
+    const { data: pending } = await supabase.from("docket_suggestions").select("id, msg_key").eq("staff_id", staff.id).eq("status", "pending").limit(200);
+    const rows = (pending ?? []) as { id: string; msg_key: string }[];
+    const gone: string[] = [];
+    for (let k = 0; k < rows.length; k += 10) {
+      await Promise.all(
+        rows.slice(k, k + 10).map(async (r) => {
+          const where = await messageFolder(token, r.msg_key).catch(() => null);
+          if (where === "gone" || (where && inbox && where !== inbox)) gone.push(r.id);
+        }),
+      );
+    }
+    if (gone.length > 0) {
+      const { error: e2 } = await supabase.from("docket_suggestions").update({ status: "dismissed" }).eq("staff_id", staff.id).in("id", gone);
+      if (!e2) cleared += gone.length;
+    }
+  } catch (e) {
+    const m = e instanceof Error ? e.message : "";
+    if (m === "NEEDS_RECONNECT") return { error: RECONNECT_FILE };
+    // Outlook couldn't be asked: the first step still ran, so report that.
+  }
   revalidatePath("/docket");
-  const n = data?.length ?? 0;
-  return { message: n === 0 ? "Nothing filed to clear." : `Cleared ${n} filed email${n === 1 ? "" : "s"}.` };
+  return { message: cleared === 0 ? "Nothing to clear: everything here is still in your Inbox." : `Cleared ${cleared} email${cleared === 1 ? "" : "s"} that are no longer in your Inbox.` };
 }

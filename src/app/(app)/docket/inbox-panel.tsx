@@ -204,9 +204,9 @@ export function InboxPanel({
               disabled={pending}
               onClick={() => run(clearFiledSuggestions)}
               className="ml-auto rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              title="Removes the cards that are already filed, so only what still needs you is left"
+              title="Removes cards whose email is no longer in your Inbox (filed, moved or deleted), so only what still needs you is left"
             >
-              ↻ Refresh and clear filed
+              ↻ Refresh and clear filed or moved
             </button>
           </div>
         )}
