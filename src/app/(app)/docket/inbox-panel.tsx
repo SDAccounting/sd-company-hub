@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { acceptSuggestion, addFromSearch, dismissSuggestion, disconnectOutlook, emailBody, attachEmailToTask, fileAllSuggested, fileEmail, forwardFromSearch, listCloseTasks, forwardSuggestion, listMyFolders, scanFiling, scanNow, searchInbox, setAutoFile, skipQueued, type CloseTaskOption, type FileTarget, type FolderGuess } from "./inbox-actions";
+import { acceptSuggestion, addFromSearch, dismissSuggestion, disconnectOutlook, emailBody, attachEmailToTask, clearFiledSuggestions, fileAllSuggested, fileEmail, fileMany, forwardFromSearch, listCloseTasks, forwardSuggestion, listMyFolders, scanFiling, scanNow, searchInbox, setAutoFile, skipQueued, type CloseTaskOption, type FileTarget, type FolderGuess } from "./inbox-actions";
 import type { MailItem, OutlookFolder } from "@/lib/microsoft";
 import type { Bucket } from "./actions";
 
@@ -77,6 +77,30 @@ export function InboxPanel({
     else setFolders(r.folders ?? []);
   };
   const [searching, setSearching] = useState(false);
+  const [sel, setSel] = useState<Record<string, FileTarget>>({});
+  const selIds = Object.keys(sel).filter((id) => suggestions.some((s) => s.id === id && !s.filedPath));
+  const toggleSel = (id: string, target: FileTarget | null) =>
+    setSel((cur) => {
+      const next = { ...cur };
+      if (target) next[id] = target;
+      else delete next[id];
+      return next;
+    });
+  const guessTarget = (s: Suggestion): FileTarget | null => (s.folder ? { kind: "folder", id: s.folder.id, path: s.folder.path } : s.clientId ? { kind: "client", clientId: s.clientId } : null);
+  const fileSelected = () =>
+    run(async () => {
+      const items = selIds.map((id) => ({ suggestionId: id, target: sel[id] }));
+      let done = 0;
+      let failed = 0;
+      for (let k = 0; k < items.length; k += 8) {
+        const r = await fileMany(items.slice(k, k + 8));
+        done += r.done;
+        failed += r.failed;
+        if (r.error) return { error: `Filed ${done}. ${r.error}` };
+      }
+      setSel({});
+      return { message: `Filed ${done} email${done === 1 ? "" : "s"}${failed ? `, ${failed} couldn't be filed` : ""}.` };
+    });
 
   const run = (fn: () => Promise<{ error?: string } | { message: string }>, onOk?: () => void) =>
     startTransition(async () => {
@@ -146,10 +170,51 @@ export function InboxPanel({
 
         {connection.error && <p className="mt-2 text-xs text-red-600">Last check failed: {connection.error}. If it keeps happening, reconnect Outlook below.</p>}
 
+        {suggestions.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              disabled={pending}
+              onClick={() => {
+                const all: Record<string, FileTarget> = {};
+                for (const s of suggestions) {
+                  const t = !s.filedPath && s.folder?.path !== "Deleted Items" ? guessTarget(s) : null;
+                  if (t) all[s.id] = t;
+                }
+                setSel(all);
+              }}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Select all with a folder
+            </button>
+            {selIds.length > 0 && (
+              <>
+                <button disabled={pending} onClick={() => setSel({})} className="text-xs text-slate-500 underline hover:text-slate-800">
+                  Clear selection
+                </button>
+                <button
+                  disabled={pending}
+                  onClick={fileSelected}
+                  className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                >
+                  {pending ? "Filing…" : `📁 File ${selIds.length} selected`}
+                </button>
+              </>
+            )}
+            <button
+              disabled={pending}
+              onClick={() => run(clearFiledSuggestions)}
+              className="ml-auto rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              title="Removes the cards that are already filed, so only what still needs you is left"
+            >
+              ↻ Refresh and clear filed
+            </button>
+          </div>
+        )}
+
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {suggestions.length === 0 && <p className="col-span-full py-2 text-xs text-slate-400">Nothing waiting. Your inbox is checked every weekday morning, or press Check inbox now.</p>}
           {suggestions.map((s) => (
-            <SuggestionCard key={s.id} s={s} run={run} pending={pending} people={people} meId={meId} clients={clients} folders={folders} folderError={folderError} loadFolders={loadFolders} />
+            <SuggestionCard key={s.id} s={s} selected={s.id in sel} onSelect={(t) => toggleSel(s.id, t)} run={run} pending={pending} people={people} meId={meId} clients={clients} folders={folders} folderError={folderError} loadFolders={loadFolders} />
           ))}
         </div>
 
@@ -225,6 +290,8 @@ function AssignPick({ people, meId, value, onChange }: { people: { id: string; n
 
 function SuggestionCard({
   s,
+  selected,
+  onSelect,
   run,
   pending,
   people,
@@ -235,6 +302,8 @@ function SuggestionCard({
   loadFolders,
 }: {
   s: Suggestion;
+  selected: boolean;
+  onSelect: (target: FileTarget | null) => void;
   run: (fn: () => Promise<{ error?: string }>) => void;
   pending: boolean;
   people: { id: string; name: string }[];
@@ -287,7 +356,7 @@ function SuggestionCard({
         </button>
       </div>
       <EmailBody id={{ suggestionId: s.id }} />
-      <FileControl clients={clients} suggestedClient={s.clientId} suggestedFolder={s.folder} filed={s.filedPath} folders={folders} folderError={folderError} loadFolders={loadFolders} pending={pending} file={(target) => run(() => fileEmail({ suggestionId: s.id, target }))} />
+      <FileControl batch={{ checked: selected, onToggle: onSelect }} clients={clients} suggestedClient={s.clientId} suggestedFolder={s.folder} filed={s.filedPath} folders={folders} folderError={folderError} loadFolders={loadFolders} pending={pending} file={(target) => run(() => fileEmail({ suggestionId: s.id, target }))} />
       <AttachControl clients={clients} suggestedClient={s.clientId} pending={pending} attach={(itemId, alsoFile) => run(() => attachEmailToTask({ suggestionId: s.id, itemId, alsoFile }))} />
       {others && (
         <div className="space-y-1.5 text-xs text-slate-600">
@@ -423,6 +492,7 @@ function EmailBody({ id }: { id: { messageId?: string; suggestionId?: string; qu
  * pick a client's folder, or make a new sub-folder (e.g. a new lead under Leads).
  */
 function FileControl({
+  batch,
   clients,
   suggestedClient,
   suggestedFolder,
@@ -433,6 +503,8 @@ function FileControl({
   pending,
   file,
 }: {
+  /** Lets a card be ticked for "File selected". The ticked folder follows any change to the choice. */
+  batch?: { checked: boolean; onToggle: (target: FileTarget | null) => void };
   clients: { id: string; name: string }[];
   suggestedClient: string | null;
   suggestedFolder: FolderGuess;
@@ -453,6 +525,11 @@ function FileControl({
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [parentId, setParentId] = useState("");
+  const choiceKey = choice ? JSON.stringify(choice.target) : "";
+  useEffect(() => {
+    if (batch?.checked && choice) batch.onToggle(choice.target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [choiceKey]);
 
   if (filed) return <p className="text-xs text-emerald-700">Filed to {filed}</p>;
 
@@ -480,6 +557,15 @@ function FileControl({
   return (
     <div className="space-y-1.5 border-t border-slate-200 pt-2">
       <div className="flex flex-wrap items-center gap-2">
+        {batch && choice && (
+          <input
+            type="checkbox"
+            checked={batch.checked}
+            onChange={(e) => batch.onToggle(e.target.checked ? choice.target : null)}
+            className="h-4 w-4 accent-emerald-700"
+            title="Tick to file this one with the others"
+          />
+        )}
         <button
           disabled={pending || !choice}
           onClick={() => choice && file(choice.target)}

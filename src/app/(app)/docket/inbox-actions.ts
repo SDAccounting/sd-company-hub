@@ -517,3 +517,29 @@ export async function setAutoFile(on: boolean): Promise<{ error?: string }> {
   revalidatePath("/docket");
   return {};
 }
+
+/** Files several suggestion cards at once (each into the folder the person confirmed). Stops if Outlook needs reconnecting. */
+export async function fileMany(items: { suggestionId: string; target: FileTarget }[]): Promise<{ done: number; failed: number; error?: string }> {
+  let done = 0;
+  let failed = 0;
+  for (const it of items.slice(0, 12)) {
+    const r = await fileEmail({ suggestionId: it.suggestionId, target: it.target });
+    if (r.error) {
+      if (r.error === RECONNECT_FILE) return { done, failed, error: r.error };
+      failed++;
+    } else done++;
+  }
+  return { done, failed };
+}
+
+/** Clears the cards that are already filed (their email has moved), so only what still needs a decision is left. */
+export async function clearFiledSuggestions(): Promise<{ message?: string; error?: string }> {
+  const staff = await me();
+  if (!staff) return { error: "Not signed in." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("docket_suggestions").update({ status: "dismissed" }).eq("staff_id", staff.id).eq("status", "pending").not("filed_at", "is", null).select("id");
+  if (error) return { error: error.message };
+  revalidatePath("/docket");
+  const n = data?.length ?? 0;
+  return { message: n === 0 ? "Nothing filed to clear." : `Cleared ${n} filed email${n === 1 ? "" : "s"}.` };
+}
