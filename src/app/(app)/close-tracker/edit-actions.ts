@@ -274,3 +274,15 @@ export async function toggleChecklistStep(itemId: string, clientId: string, inde
   revalidatePath(`/close-tracker/${clientId}`);
   return {};
 }
+
+/** Marks a category as not relevant (or relevant again) for one client: it collapses on the close and isn't built into future closes. */
+export async function setCategorySkipped(clientId: string, category: string, skipped: boolean): Promise<Result> {
+  const supabase = await createClient();
+  const { error } = skipped
+    ? await supabase.from("client_category_skips").upsert({ client_id: clientId, category }, { onConflict: "client_id,category" })
+    : await supabase.from("client_category_skips").delete().eq("client_id", clientId).eq("category", category);
+  if (error) return { error: error.message };
+  revalidatePath(`/close-tracker/${clientId}`);
+  revalidatePath("/close-tracker");
+  return {};
+}

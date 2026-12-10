@@ -43,14 +43,18 @@ export default async function CloseTrackerPage() {
   const { data: items } = closeIds.length
     ? await supabase
         .from("close_checklist_items")
-        .select("close_id, is_done")
+        .select("close_id, is_done, phase")
         .in("close_id", closeIds)
-        .returns<Pick<CloseChecklistItem, "close_id" | "is_done">[]>()
-    : { data: [] as Pick<CloseChecklistItem, "close_id" | "is_done">[] };
+        .returns<Pick<CloseChecklistItem, "close_id" | "is_done" | "phase">[]>()
+    : { data: [] as Pick<CloseChecklistItem, "close_id" | "is_done" | "phase">[] };
+  const { data: skipRows } = await supabase.from("client_category_skips").select("client_id, category");
+  const skippedBy = new Set((skipRows ?? []).map((r) => `${r.client_id}:${r.category}`));
+  const clientOfClose = new Map((closes ?? []).map((c) => [c.id, c.client_id]));
 
   const closeByClient = new Map((closes ?? []).map((c) => [c.client_id, c]));
   const progressByClose = new Map<string, { done: number; total: number }>();
   for (const item of items ?? []) {
+    if (skippedBy.has(`${clientOfClose.get(item.close_id)}:${item.phase}`)) continue;
     const p = progressByClose.get(item.close_id) ?? { done: 0, total: 0 };
     p.total += 1;
     if (item.is_done) p.done += 1;

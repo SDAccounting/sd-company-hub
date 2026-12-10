@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition, type ReactNode } from "react";
-import { moveChecklistItem } from "../edit-actions";
+import { moveChecklistItem, setCategorySkipped } from "../edit-actions";
 
 type Tab = "soon" | "later" | "done";
 
@@ -11,6 +11,7 @@ type Tab = "soon" | "later" | "done";
  */
 export function ChecklistSection({
   phase,
+  skipped,
   closeId,
   clientId,
   soon,
@@ -19,6 +20,7 @@ export function ChecklistSection({
   counts,
 }: {
   phase: string;
+  skipped: boolean;
   closeId: string;
   clientId: string;
   soon: ReactNode;
@@ -46,8 +48,28 @@ export function ChecklistSection({
     };
   }, []);
 
-  // Categories with nothing in them only appear while a task is being dragged, so there's somewhere to drop it.
-  if (total === 0 && !dragging) return null;
+  const [pendingSkip, startSkip] = useTransition();
+  const skipToggle = (
+    <label className="flex cursor-pointer items-center gap-1.5 text-xs font-normal normal-case tracking-normal text-slate-500" title="Tick if this section doesn't apply to this client. It's hidden here and left out of future closes.">
+      <input
+        type="checkbox"
+        checked={skipped}
+        disabled={pendingSkip}
+        onChange={(e) => startSkip(async () => setError((await setCategorySkipped(clientId, phase, e.target.checked)).error ?? null))}
+        className="h-3.5 w-3.5 accent-slate-900"
+      />
+      Not relevant
+    </label>
+  );
+  if (skipped)
+    return (
+      <div className="flex items-center justify-between rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-3">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+          {phase} <span className="ml-2 font-normal normal-case tracking-normal">not relevant for this client</span>
+        </h2>
+        {skipToggle}
+      </div>
+    );
 
   const tabs: { id: Tab; label: string; n: number }[] = [
     { id: "soon", label: "Due soon", n: counts.soon },
@@ -79,7 +101,10 @@ export function ChecklistSection({
       }}
       className={`rounded-xl border bg-white p-5 transition-colors ${over ? "border-emerald-500 bg-emerald-50/40" : "border-slate-200"}`}
     >
-      <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400">{phase}</h2>
+      <div className="flex items-center justify-between">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400">{phase}</h2>
+        {skipToggle}
+      </div>
       <div className="mt-2 flex gap-5 border-b border-slate-100 text-sm">
         {tabs.map((t) => (
           <button
@@ -95,7 +120,7 @@ export function ChecklistSection({
       </div>
       {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
       <ul className="divide-y divide-slate-100">{shown}</ul>
-      {shownCount === 0 && <p className="py-3 text-center text-xs text-slate-400">{total === 0 ? "Drop a task here" : tab === "done" ? "Nothing completed yet." : "Nothing here."}</p>}
+      {shownCount === 0 && <p className="py-3 text-center text-xs text-slate-400">{total === 0 ? (dragging ? "Drop a task here" : "No tasks in this section yet.") : tab === "done" ? "Nothing completed yet." : "Nothing here."}</p>}
     </div>
   );
 }

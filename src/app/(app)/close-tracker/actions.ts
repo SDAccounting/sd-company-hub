@@ -184,9 +184,14 @@ export async function startClose(clientId: string) {
     if (extra.frequency === "one_off" && n > 0) spentOneOffIds.push(extra.id);
   }
 
-  if (newItems.length > 0) {
+  // Categories marked "not relevant" for this client get no tasks.
+  const { data: skipRows } = await supabase.from("client_category_skips").select("category").eq("client_id", clientId);
+  const skipped = new Set((skipRows ?? []).map((r) => r.category as string));
+  const itemsToInsert = newItems.filter((i) => !skipped.has(i.phase));
+
+  if (itemsToInsert.length > 0) {
     const { error: itemsError } = await supabase.from("close_checklist_items").insert(
-      newItems.map((item) => ({ close_id: close.id, ...item })),
+      itemsToInsert.map((item) => ({ close_id: close.id, ...item })),
     );
     if (itemsError) throw new Error(`Close started but its checklist couldn't be built: ${itemsError.message}`);
   }
@@ -220,12 +225,15 @@ export async function toggleChecklistItem(itemId: string, closeId: string, clien
 
   // If every item on the close is now done, flip the close itself to done;
   // if any item gets unchecked, drop it back to in_progress.
-  const { data: items } = await supabase
+  const { data: allItems } = await supabase
     .from("close_checklist_items")
-    .select("is_done")
+    .select("is_done, phase")
     .eq("close_id", closeId);
+  const { data: skipRows } = await supabase.from("client_category_skips").select("category").eq("client_id", clientId);
+  const skippedCats = new Set((skipRows ?? []).map((r) => r.category as string));
+  const items = (allItems ?? []).filter((i) => !skippedCats.has(i.phase));
 
-  const allDone = (items ?? []).length > 0 && (items ?? []).every((i) => i.is_done);
+  const allDone = items.length > 0 && items.every((i) => i.is_done);
   const nextStatus: CloseStatus = allDone ? "done" : "in_progress";
 
   await supabase

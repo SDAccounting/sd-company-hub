@@ -79,6 +79,8 @@ export default async function ClientClosePage({
     .eq("client_id", clientId)
     .eq("active", true);
   const extraById = new Map((extras ?? []).map((e) => [e.id as string, e as { frequency: Frequency; only_months: number[] | null; anchor_date: string | null; once_month: string | null; due_basis: DueBasis | null; due_offset_days: number; due_day: number | null }]));
+  const { data: skipRows } = await supabase.from("client_category_skips").select("category").eq("client_id", clientId);
+  const skippedCats = new Set((skipRows ?? []).map((r) => r.category as string));
   const soonLimitFor = (days: number) => {
     const d = new Date();
     d.setDate(d.getDate() + days);
@@ -173,6 +175,7 @@ export default async function ClientClosePage({
               <ChecklistSection
                 key={phase}
                 phase={phase}
+                skipped={skippedCats.has(phase)}
                 closeId={close.id}
                 clientId={client.id}
                 soon={soon.map(row)}
