@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { loadCategories } from "@/lib/close-categories";
 import { itemsForTask, makeDueFor, type TaskRow } from "@/lib/close-build";
 import { type DueBasis, type Frequency, type TaskRole } from "@/lib/close-schedule";
@@ -121,6 +122,11 @@ export async function saveTask(scope: TaskScope, id: string | null, input: TaskI
   // Close page edits that also change the standing task behind it ("apply to every future month"),
   // or add a new repeating task from the close page.
   if (scope.kind === "close" && input.applyToSeries) {
+    // Standing tasks are admin/manager-only under RLS, but any staff member who can open this close
+    // may repeat a task from here. Check they can see the close, then write the standing task as the server.
+    const { data: visible } = await supabase.from("client_closes").select("id").eq("id", scope.closeId).maybeSingle();
+    if (!visible) return { error: "You don't have access to this close." };
+    const admin = createAdminClient();
     const seriesTitle = title.replace(/\s\([A-Z][a-z]{2} \d{1,2}\)$/, ""); // weekly steps carry a date after the name
     const seriesRow = {
       phase: input.phase,
@@ -141,11 +147,11 @@ export async function saveTask(scope: TaskScope, id: string | null, input: TaskI
     if (id) {
       const { data: item } = await supabase.from("close_checklist_items").select("source_extra_id").eq("id", id).maybeSingle();
       if (item?.source_extra_id) {
-        const { error } = await supabase.from("client_close_extra_tasks").update(seriesRow).eq("id", item.source_extra_id);
+        const { error } = await admin.from("client_close_extra_tasks").update(seriesRow).eq("id", item.source_extra_id);
         if (error) return { error: error.message };
       }
     } else {
-      const { data: extra, error } = await supabase
+      const { data: extra, error } = await admin
         .from("client_close_extra_tasks")
         .insert({ client_id: scope.clientId, sort_order: sortOrder, ...seriesRow })
         .select("id, phase, title, sort_order, frequency, only_months, anchor_date, once_month, role, due_basis, due_offset_days, due_day, assignee_staff_id, how_to, claude_skill, checklist")

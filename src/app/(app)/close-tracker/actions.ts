@@ -144,8 +144,8 @@ export async function startClose(clientId: string) {
       how_to: null,
       claude_skill: null,
       checklist: [
-        { text: "Reconcile all accounts", done: false },
         { text: "Review and fix all outstanding transactions before the month-end date that are not A/R or A/P related (potential duplicates)", done: false },
+        { text: "Reconcile all accounts", done: false },
       ],
     });
   });
