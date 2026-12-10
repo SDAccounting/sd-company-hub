@@ -1,7 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { suggestFolders } from "@/lib/docket-filing";
 import { isInternalSender, loadClientIndex } from "@/lib/email-client-match";
-import { getMail, inboxFolderId, messageFolder, moveMail, sentSince, type MailItem } from "@/lib/microsoft";
+import { createSubfolder, getMail, inboxFolderId, listFolders, messageFolder, moveMail, sentSince, type MailItem } from "@/lib/microsoft";
 
 // Where handled email goes. Only ever a move: never Deleted Items. A folder is used only when it's a
 // confident match (where this person already files that sender, or the Hub client the email is about);
@@ -69,6 +69,21 @@ async function followThread(staffId: string, emails: MailItem[], out: Map<string
     const path = byConv.get(e.conversationId);
     const f = path ? folders.find((x) => x.path === path) : undefined;
     if (f) out.set(e.id, { id: f.id, path: f.path });
+  }
+}
+
+/** A new prospect gets their own folder under Leads, named after them (made if it isn't there yet). Null if there is no Leads folder. */
+export async function leadFolder(token: string, staffId: string, name: string): Promise<Dest | null> {
+  void staffId;
+  try {
+    const folders = await listFolders(token);
+    const leads = folders.find((f) => /(^|\/)leads$/i.test(f.path));
+    if (!leads) return null;
+    const existing = folders.find((f) => f.path.toLowerCase() === `${leads.path}/${name}`.toLowerCase());
+    if (existing) return { id: existing.id, path: existing.path };
+    return { id: await createSubfolder(token, leads.id, name), path: `${leads.path}/${name}` };
+  } catch {
+    return null;
   }
 }
 

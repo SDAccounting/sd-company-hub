@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { addCategory, createForwardDraft, createReplyDraft, getMailBody, moveMail, type MailItem } from "@/lib/microsoft";
-import { archiveDest, pickDestinations, type Dest } from "@/lib/docket-triage-file";
+import { archiveDest, leadFolder, pickDestinations, type Dest } from "@/lib/docket-triage-file";
 
 // Inbox triage: sorts each new email into Needs Me / Delegate / FYI / Low, saves reply and forward
 // DRAFTS in the person's Outlook, labels the email with an Outlook category, and (only if they opted in)
@@ -47,6 +47,8 @@ export interface Decision {
   unsure: boolean;
   /** The person was only CC'd (the email is addressed to someone else, usually their client): file it and tell them in the briefing. */
   cc?: boolean;
+  /** A new-lead notice from the CRM: the prospect's name, used to file it under Leads/<name>. */
+  lead?: string;
 }
 
 interface Person { name: string; email: string }
@@ -56,6 +58,23 @@ function findPerson(roster: Person[], name: string): Person | undefined {
   const w = name.toLowerCase().trim();
   if (!w) return undefined;
   return roster.find((r) => r.name.toLowerCase() === w) ?? roster.find((r) => firstWord(r.name) === firstWord(name));
+}
+
+/**
+ * The prospect's name when this is an automated lead notice from the CRM ("New Facebook lead: Name",
+ * "New Appointment Scheduled!", "Text reply from Name"), else "". Sent through the firm's own CRM mail address.
+ */
+export function leadFromCrm(e: MailItem): string {
+  if (!/(=sdaccounting\.ca@mail\.sdaccounting\.ca|@sdaccounting\.ca)$/i.test(e.fromEmail)) return "";
+  const clean = (n: string) => n.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  const sub = e.subject.trim();
+  const m1 = sub.match(/^new\s+[\w ]*?lead:\s*(.+)$/i) ?? sub.match(/^text reply from\s+(.+)$/i);
+  if (m1) return clean(m1[1]);
+  if (/^new appointment scheduled/i.test(sub)) {
+    const m2 = e.preview.match(/Name:?\s+(.+?)\s+(?:Phone|Email)\b/i);
+    return m2 ? clean(m2[1]) : "";
+  }
+  return "";
 }
 
 /** True when the person is on the Cc line but not the To line. */
@@ -128,8 +147,14 @@ async function classify(emails: MailItem[], s: TriageSettings, me: Person, roste
 /** Sorts the emails. Anything the model skipped or garbled is left out so the next scan retries it. */
 export async function classifyEmails(emails: MailItem[], s: TriageSettings, me: Person, roster: Person[]): Promise<Map<string, Decision>> {
   const out = new Map<string, Decision>();
-  for (let k = 0; k < emails.length; k += CHUNK) {
-    const slice = emails.slice(k, k + CHUNK);
+  // CRM lead notices need no thought and no reply: they are filed under Leads/<prospect name>.
+  for (const e of emails) {
+    const lead = leadFromCrm(e);
+    if (lead) out.set(e.id, { i: -1, label: "fyi", task: `New lead: ${lead}`, bucket: "week", delegate_to: "", reply: "", note: "", deadline: "", unsure: false, lead });
+  }
+  const rest = emails.filter((e) => !out.has(e.id));
+  for (let k = 0; k < rest.length; k += CHUNK) {
+    const slice = rest.slice(k, k + CHUNK);
     const ds = await classify(slice, s, me, roster);
     for (const d of ds) {
       out.set(slice[d.i].id, d);
@@ -250,8 +275,8 @@ export async function applyTriage(args: {
 
   // FYI goes to a folder this person already uses for that sender or client, else Archive. Low always goes to Archive.
   // Anything with a deadline, or that the sorter was unsure about, stays in the Inbox.
-  const fileable = (d: Decision | undefined) => !!d && settings.archive_fyi_low && (d.label === "fyi" || d.label === "low") && (d.cc || !d.deadline) && !d.unsure;
-  const fyiMails = emails.filter((e) => fileable(decisions.get(e.id)) && decisions.get(e.id)!.label === "fyi");
+  const fileable = (d: Decision | undefined) => !!d && settings.archive_fyi_low && (d.label === "fyi" || d.label === "low") && (d.cc || !!d.lead || !d.deadline) && (!d.unsure || !!d.lead);
+  const fyiMails = emails.filter((e) => fileable(decisions.get(e.id)) && decisions.get(e.id)!.label === "fyi" && !decisions.get(e.id)!.lead);
   const dests: Map<string, Dest> = fyiMails.length ? await pickDestinations(token, staffId, fyiMails, new Set(fyiMails.filter((m) => decisions.get(m.id)?.cc).map((m) => m.id))).catch(() => new Map<string, Dest>()) : new Map<string, Dest>();
 
   // Reply drafts are written from the full email, a few at a time, before anything is touched in the mailbox.
@@ -306,7 +331,7 @@ export async function applyTriage(args: {
         }
 
         if (fileable(d) && !reconnect) {
-          const dest = d.label === "fyi" ? dests.get(e.id) ?? archiveDest() : archiveDest();
+          const dest = d.lead ? (await leadFolder(token, staffId, d.lead)) ?? archiveDest() : d.label === "fyi" ? dests.get(e.id) ?? archiveDest() : archiveDest();
           const moved = await moveMail(token, e.id, dest.id);
           if (moved.error === "NEEDS_RECONNECT") reconnect = true;
           else if (!moved.error) {
