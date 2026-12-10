@@ -173,8 +173,14 @@ export async function classifyEmails(emails: MailItem[], s: TriageSettings, me: 
   for (const e of emails) {
     const d = out.get(e.id);
     if (!d || !isCcOnly(e, me.email)) continue;
-    if (d.label === "low" || d.label === "fyi") {
+    // A CC'd email that never uses the person's name is not for them, whatever the sorter thought
+    // (a teammate writing to a client, say): it must not become a task, a reply draft or a forward.
+    const first = me.name.split(/\s+/)[0]?.toLowerCase() ?? "";
+    const named = first.length >= 2 && new RegExp(`\\b${first.replace(/[^a-z]/g, "")}\\b`, "i").test(`${e.subject} ${e.preview}`);
+    if (d.label === "low" || d.label === "fyi" || ((d.label === "needs_me" || d.label === "delegate") && !named)) {
       d.label = "fyi";
+      d.delegate_to = "";
+      d.unsure = false;
       d.cc = true;
       d.task = d.note || `CC'd: ${clip(e.subject, 100)}`;
     }
