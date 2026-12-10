@@ -5,7 +5,7 @@ description: Month-end transaction review for a client's QBO file, replacing Dou
 
 # Close transaction checks (QBO, via QuickBooks Labs)
 
-Run for one client and one close month. Read-only: list findings, never change QBO unless asked.
+Run for one client and one close month. Find the problems, propose a fix for each, and apply only what the preparer approves.
 
 1. Open the client's file. It is a client book of the S&D firm: `company_directory`, then `company_select` with the firm's realm id to list client books, then use that client's `realm_id` on each call (no need to save the selection).
 2. Month = the close month (statement month), e.g. 2026-11-01 to 2026-11-30.
@@ -22,5 +22,11 @@ Run for one client and one close month. Read-only: list findings, never change Q
 ## Tax inconsistency
 From the same detail (add the tax code column if available, or use `TaxDetail`): flag the same vendor/customer with different tax codes (e.g. HST on one line, exempt on another), HST on bank fees or insurance, missing HST on a normal taxable purchase, and revenue with no tax code.
 
-## Output
-For each check: a count, then a short table of findings with date, name, account, amount, and the QBO transaction id. End with a one-line verdict per check ("0 findings", "12 to fix"). Do not fix anything; the preparer works from the list.
+## Fixing (after the preparer approves)
+1. Show the findings as a numbered list with the proposed fix next to each: the payee to set (only when the memo makes it obvious, such as a known vendor or customer), the account to recode to, or the tax code to use.
+2. Anything unclear (e.g. a mobile deposit with no name) is NOT guessed: ask the preparer, or leave it on the list.
+3. Wait for the preparer to approve, edit or drop items. Then apply with the QuickBooks Labs write tools (`transactions_update` to set a payee or tax code, `transactions_reclassify_lines` to recode lines; `contacts_create` first if the payee doesn't exist yet). Re-read each transaction right before changing it, because line references go stale after any write.
+4. Do not touch a transaction dated on or before books_closed_through, reconciled transactions, or anything that came from a bank feed match without saying so first.
+5. Finish with what changed (counts and a short list) and what is left, then tell the preparer to tick the task in the Hub.
+
+For each check give a count first, then the table (date, name, account, amount, QBO transaction id). End with a one-line verdict per check ("0 findings", "12 fixed, 2 left for you").
