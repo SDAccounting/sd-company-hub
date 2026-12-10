@@ -64,9 +64,9 @@ export async function startClose(clientId: string) {
   // Year-end-only clients: a short checklist instead of the monthly one.
   if (client?.service_level === "year_end_only") {
     const closeDue = dueFor("Final Review", "close", 0);
-    const early = dueFor("Intake", "categorize", 0);
+    const early = dueFor("Monthly Bookkeeping", "categorize", 0);
     const items: NewItem[] = [
-      { phase: "Intake", title: "Request year-end documents and statements from the client", sort_order: 10, role: "preparer", due_date: early, how_to: null, claude_skill: null },
+      { phase: "Monthly Bookkeeping", title: "Request year-end documents and statements from the client", sort_order: 10, role: "preparer", due_date: early, how_to: null, claude_skill: null },
       { phase: "Year-End", title: "Year-end prep", sort_order: 20, role: "preparer", due_date: closeDue, how_to: null, claude_skill: null },
       { phase: "Year-End", title: "Year-end review", sort_order: 30, role: "reviewer", due_date: closeDue, how_to: null, claude_skill: null },
     ];
@@ -141,11 +141,11 @@ export async function startClose(clientId: string) {
     if (!replacedAccount.has(`${a.id}:intake`)) newItems.push({
       source_account_id: a.id,
       source_account_kind: "intake",
-      phase: "Intake",
+      phase: "Monthly Bookkeeping",
       title: intakeTitle,
       sort_order: 10 + index,
       role: "preparer",
-      due_date: dueFor("Intake", "statement", 0, a.statement_day, a.categorize_day, a.close_day),
+      due_date: dueFor("Monthly Bookkeeping", "statement", 0, a.statement_day, a.categorize_day, a.close_day),
       how_to: howTo,
       claude_skill: a.claude_skill,
     });

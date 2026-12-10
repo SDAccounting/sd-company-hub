@@ -15,12 +15,11 @@ export interface CloseCategory {
 
 export const FALLBACK_CATEGORIES: CloseCategory[] = [
   { name: "Tax Prep & Payment", sort_order: 5, sort_start: 920, due_basis: "close", soon_days: 14 },
-  { name: "Intake", sort_order: 10, sort_start: 30, due_basis: "statement" },
-  { name: "Pre-Close", sort_order: 20, sort_start: 110, due_basis: "categorize" },
   { name: "Transaction Review & Reconciliation", sort_order: 30, sort_start: 210, due_basis: "categorize" },
   { name: "Payroll", sort_order: 50, sort_start: 900, due_basis: "close" },
   { name: "Final Review", sort_order: 70, sort_start: 650, due_basis: "close" },
-  { name: "Wrap-up", sort_order: 80, sort_start: 710, due_basis: "close" },
+  { name: "Weekly Bookkeeping", sort_order: 7, sort_start: 910, due_basis: "close" },
+  { name: "Monthly Bookkeeping", sort_order: 8, sort_start: 915, due_basis: "close" },
   { name: "Additional Items", sort_order: 90, sort_start: 900, due_basis: "close" },
 ];
 

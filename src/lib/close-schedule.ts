@@ -16,12 +16,9 @@ export const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Au
 
 /** Phases in checklist order, with where a new task in that phase starts. */
 export const CLOSE_PHASES: { name: string; start: number }[] = [
-  { name: "Intake", start: 30 },
-  { name: "Pre-Close", start: 110 },
   { name: "Transaction Review & Reconciliation", start: 210 },
   { name: "Payroll", start: 900 },
   { name: "Final Review", start: 650 },
-  { name: "Wrap-up", start: 710 },
   { name: "Additional Items", start: 900 },
 ];
 
