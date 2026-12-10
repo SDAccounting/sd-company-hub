@@ -23,11 +23,12 @@ export async function scanNow(): Promise<{ message: string }> {
   const staff = await me();
   if (!staff) return { message: "Not signed in." };
   const r = await scanInbox(staff.id, true);
+  const pruned = r.ok ? await pruneGoneCards(staff.id).catch(() => ({ cleared: 0 })) : { cleared: 0 };
   revalidatePath("/docket");
   if (!r.ok) return { message: r.error ?? "The inbox check failed." };
   if (r.triage) {
     const t = r.triage;
-    return { message: `Sorted ${t.needs_me + t.delegate + t.fyi + t.low} of ${r.checked} emails: ${t.needs_me} need you, ${t.delegate} delegate, ${t.fyi} FYI, ${t.low} low. Details on the Inbox triage page.` };
+    return { message: `Sorted ${t.needs_me + t.delegate + t.fyi + t.low} of ${r.checked} emails: ${t.needs_me} need you, ${t.delegate} delegate, ${t.fyi} FYI, ${t.low} low. Details on the Inbox triage page.${pruned.cleared ? ` Cleared ${pruned.cleared} that left your Inbox.` : ""}` };
   }
   return { message: r.added > 0 ? `Checked ${r.checked} emails: ${r.added} look like they need you.` : `Checked ${r.checked} emails: nothing waiting on you.` };
 }
@@ -533,24 +534,18 @@ export async function fileMany(items: { suggestionId: string; target: FileTarget
 }
 
 /**
- * Refresh: clears every card whose email is no longer in the Inbox (filed here, filed by hand in Outlook,
- * filed by triage, or deleted), so only what still needs a decision is left. Moves and deletes nothing.
+ * Clears every waiting card whose email is no longer in the Inbox (filed here, filed by hand in Outlook, filed by
+ * triage, or deleted), so only what still needs a decision is left. Moves and deletes nothing.
  */
-export async function clearFiledSuggestions(): Promise<{ message?: string; error?: string }> {
-  const staff = await me();
-  if (!staff) return { error: "Not signed in." };
+async function pruneGoneCards(staffId: string): Promise<{ cleared: number; error?: string }> {
   const supabase = await createClient();
-
-  // 1. Cards already filed from the Docket.
-  const { data: viaDocket, error } = await supabase.from("docket_suggestions").update({ status: "dismissed" }).eq("staff_id", staff.id).eq("status", "pending").not("filed_at", "is", null).select("id");
-  if (error) return { error: error.message };
+  const { data: viaDocket, error } = await supabase.from("docket_suggestions").update({ status: "dismissed" }).eq("staff_id", staffId).eq("status", "pending").not("filed_at", "is", null).select("id");
+  if (error) return { cleared: 0, error: error.message };
   let cleared = viaDocket?.length ?? 0;
-
-  // 2. Cards whose email has left the Inbox some other way: ask Outlook where each one is now.
   try {
-    const token = await accessTokenFor(staff.id);
+    const token = await accessTokenFor(staffId);
     const inbox = await inboxFolderId(token);
-    const { data: pending } = await supabase.from("docket_suggestions").select("id, msg_key").eq("staff_id", staff.id).eq("status", "pending").limit(200);
+    const { data: pending } = await supabase.from("docket_suggestions").select("id, msg_key").eq("staff_id", staffId).eq("status", "pending").limit(200);
     const rows = (pending ?? []) as { id: string; msg_key: string }[];
     const gone: string[] = [];
     for (let k = 0; k < rows.length; k += 10) {
@@ -562,14 +557,21 @@ export async function clearFiledSuggestions(): Promise<{ message?: string; error
       );
     }
     if (gone.length > 0) {
-      const { error: e2 } = await supabase.from("docket_suggestions").update({ status: "dismissed" }).eq("staff_id", staff.id).in("id", gone);
+      const { error: e2 } = await supabase.from("docket_suggestions").update({ status: "dismissed" }).eq("staff_id", staffId).in("id", gone);
       if (!e2) cleared += gone.length;
     }
   } catch (e) {
-    const m = e instanceof Error ? e.message : "";
-    if (m === "NEEDS_RECONNECT") return { error: RECONNECT_FILE };
-    // Outlook couldn't be asked: the first step still ran, so report that.
+    if (e instanceof Error && e.message === "NEEDS_RECONNECT") return { cleared, error: RECONNECT_FILE };
   }
+  return { cleared };
+}
+
+/** The Refresh button. */
+export async function clearFiledSuggestions(): Promise<{ message?: string; error?: string }> {
+  const staff = await me();
+  if (!staff) return { error: "Not signed in." };
+  const r = await pruneGoneCards(staff.id);
+  if (r.error) return { error: r.error };
   revalidatePath("/docket");
-  return { message: cleared === 0 ? "Nothing to clear: everything here is still in your Inbox." : `Cleared ${cleared} email${cleared === 1 ? "" : "s"} that are no longer in your Inbox.` };
+  return { message: r.cleared === 0 ? "Nothing to clear: everything here is still in your Inbox." : `Cleared ${r.cleared} email${r.cleared === 1 ? "" : "s"} that are no longer in your Inbox.` };
 }
