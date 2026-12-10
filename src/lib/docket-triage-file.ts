@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { suggestFolders } from "@/lib/docket-filing";
-import { loadClientIndex } from "@/lib/email-client-match";
+import { isInternalSender, loadClientIndex } from "@/lib/email-client-match";
 import { getMail, inboxFolderId, messageFolder, moveMail, sentSince, type MailItem } from "@/lib/microsoft";
 
 // Where handled email goes. Only ever a move: never Deleted Items. A folder is used only when it's a
@@ -15,6 +15,7 @@ export async function pickDestinations(token: string, staffId: string, emails: M
   const out = new Map<string, Dest>();
   if (emails.length === 0) return out;
   let sugs: Awaited<ReturnType<typeof suggestFolders>>["sugs"] = [];
+  let folders: Awaited<ReturnType<typeof suggestFolders>>["folders"] = [];
   try {
     // A CC'd email is about the person it was sent TO (the client), so match on that address instead of the sender.
     let probes = emails;
@@ -28,7 +29,9 @@ export async function pickDestinations(token: string, staffId: string, emails: M
         });
       }
     }
-    sugs = (await suggestFolders(token, staffId, probes)).sugs;
+    const r = await suggestFolders(token, staffId, probes);
+    sugs = r.sugs;
+    folders = r.folders;
   } catch {
     sugs = [];
   }
@@ -37,7 +40,36 @@ export async function pickDestinations(token: string, staffId: string, emails: M
     const confident = s && s.folderId && s.path && s.folderId !== "deleteditems" && (s.reason === "sender" || s.reason === "client");
     out.set(e.id, confident ? { id: s.folderId as string, path: s.path as string } : ARCHIVE);
   });
+  await followThread(staffId, emails, out, folders);
   return out;
+}
+
+/**
+ * A reply in a thread (for example "thank you, done" from a teammate) goes where the earlier messages in
+ * that conversation were filed, so the whole thread ends up in the client folder. Only replaces an Archive
+ * pick or an internal sender's pick, and only with a folder that still exists.
+ */
+async function followThread(staffId: string, emails: MailItem[], out: Map<string, Dest>, folders: { id: string; path: string }[]): Promise<void> {
+  const convs = [...new Set(emails.filter((e) => e.conversationId && (out.get(e.id)?.id === ARCHIVE.id || isInternalSender(e.fromEmail))).map((e) => e.conversationId))];
+  if (convs.length === 0 || folders.length === 0) return;
+  const { data } = await createAdminClient()
+    .from("docket_triage_seen")
+    .select("conversation_id, filed_path, filed_at")
+    .eq("staff_id", staffId)
+    .in("conversation_id", convs)
+    .not("filed_path", "is", null)
+    .order("filed_at", { ascending: false })
+    .limit(200);
+  const byConv = new Map<string, string>();
+  for (const r of (data ?? []) as { conversation_id: string; filed_path: string }[]) {
+    if (r.filed_path === ARCHIVE.path || r.filed_path.startsWith("(") || byConv.has(r.conversation_id)) continue;
+    byConv.set(r.conversation_id, r.filed_path);
+  }
+  for (const e of emails) {
+    const path = byConv.get(e.conversationId);
+    const f = path ? folders.find((x) => x.path === path) : undefined;
+    if (f) out.set(e.id, { id: f.id, path: f.path });
+  }
 }
 
 export const archiveDest = (): Dest => ARCHIVE;
