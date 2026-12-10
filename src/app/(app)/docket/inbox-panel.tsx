@@ -70,11 +70,17 @@ export function InboxPanel({
   const [results, setResults] = useState<(MailItem & { clientId: string | null; folder: FolderGuess })[] | null>(null);
   const [folders, setFolders] = useState<OutlookFolder[] | null>(null);
   const [folderError, setFolderError] = useState<string | null>(null);
+  // The folder list is re-read every time a folder picker opens (at most every 5 seconds), so a folder made a moment ago is found.
+  const [foldersAt, setFoldersAt] = useState(0);
   const loadFolders = async () => {
-    if (folders) return;
+    if (folders && Date.now() - foldersAt < 5000) return;
     const r = await listMyFolders();
     if (r.error) setFolderError(r.error);
-    else setFolders(r.folders ?? []);
+    else {
+      setFolderError(null);
+      setFolders(r.folders ?? []);
+      setFoldersAt(Date.now());
+    }
   };
   const [searching, setSearching] = useState(false);
   const [sel, setSel] = useState<Record<string, FileTarget>>({});
