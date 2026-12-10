@@ -378,9 +378,9 @@ async function writeDraftTop(token: string, draftId: string, text: string, signa
   return r.ok ? null : `Outlook said ${r.status}: ${r.text.slice(0, 120)}`;
 }
 
-/** Saves a reply to the message in the person's Drafts (not sent). Text, then signature, go above the quoted original. */
+/** Saves a reply-all (sender plus everyone on To and Cc, not the person) in Drafts, not sent. Text, then signature, go above the quoted original. */
 export async function createReplyDraft(token: string, messageId: string, text: string, signature = ""): Promise<{ id?: string; error?: string }> {
-  const r = await graphJson<{ id?: string }>(token, "POST", `/me/messages/${encodeURIComponent(messageId)}/createReply`, {});
+  const r = await graphJson<{ id?: string }>(token, "POST", `/me/messages/${encodeURIComponent(messageId)}/createReplyAll`, {});
   if (r.status === 401 || r.status === 403) return { error: "NEEDS_RECONNECT" };
   if (!r.ok || !r.json?.id) return { error: `Outlook said ${r.status}: ${r.text.slice(0, 120)}` };
   const err = await writeDraftTop(token, r.json.id, text, signature);
