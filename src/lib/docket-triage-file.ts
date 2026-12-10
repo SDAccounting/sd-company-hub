@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { suggestFolders } from "@/lib/docket-filing";
+import { loadClientIndex } from "@/lib/email-client-match";
 import { getMail, inboxFolderId, messageFolder, moveMail, sentSince, type MailItem } from "@/lib/microsoft";
 
 // Where handled email goes. Only ever a move: never Deleted Items. A folder is used only when it's a
@@ -10,12 +11,24 @@ export interface Dest { id: string; path: string }
 const ARCHIVE: Dest = { id: "archive", path: "Archive" };
 
 /** FYI mail may go to a known sender/client folder; Low mail (marketing) always goes to Archive. */
-export async function pickDestinations(token: string, staffId: string, emails: MailItem[]): Promise<Map<string, Dest>> {
+export async function pickDestinations(token: string, staffId: string, emails: MailItem[], viaRecipient: Set<string> = new Set()): Promise<Map<string, Dest>> {
   const out = new Map<string, Dest>();
   if (emails.length === 0) return out;
   let sugs: Awaited<ReturnType<typeof suggestFolders>>["sugs"] = [];
   try {
-    sugs = (await suggestFolders(token, staffId, emails)).sugs;
+    // A CC'd email is about the person it was sent TO (the client), so match on that address instead of the sender.
+    let probes = emails;
+    if (viaRecipient.size > 0) {
+      const ix = await loadClientIndex().catch(() => null);
+      if (ix) {
+        probes = emails.map((e) => {
+          if (!viaRecipient.has(e.id)) return e;
+          const hit = (e.toAddrs ?? []).find((a) => ix.byEmail.has(a) || ix.byDomain.get(a.split("@")[1] ?? "") != null);
+          return hit ? { ...e, fromEmail: hit } : e;
+        });
+      }
+    }
+    sugs = (await suggestFolders(token, staffId, probes)).sugs;
   } catch {
     sugs = [];
   }

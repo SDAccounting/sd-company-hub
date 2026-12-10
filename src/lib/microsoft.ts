@@ -129,6 +129,9 @@ export interface MailItem {
   conversationId: string;
   /** Who it was sent to (names, shortened), e.g. "Brad, Janice +2". */
   to: string;
+  /** Lower-case addresses on the To and Cc lines (used to tell when the person was only CC'd). */
+  toAddrs?: string[];
+  ccAddrs?: string[];
 }
 
 interface GraphMessage {
@@ -136,6 +139,7 @@ interface GraphMessage {
   subject?: string;
   from?: { emailAddress?: { name?: string; address?: string } };
   toRecipients?: { emailAddress?: { name?: string; address?: string } }[];
+  ccRecipients?: { emailAddress?: { name?: string; address?: string } }[];
   bodyPreview?: string;
   receivedDateTime?: string;
   webLink?: string;
@@ -143,7 +147,7 @@ interface GraphMessage {
   sentDateTime?: string;
 }
 
-const SELECT = "id,subject,from,toRecipients,bodyPreview,receivedDateTime,webLink,conversationId";
+const SELECT = "id,subject,from,toRecipients,ccRecipients,bodyPreview,receivedDateTime,webLink,conversationId";
 
 function toItem(m: GraphMessage): MailItem {
   return {
@@ -156,7 +160,13 @@ function toItem(m: GraphMessage): MailItem {
     webLink: m.webLink ?? "",
     conversationId: m.conversationId ?? "",
     to: toLabel(m.toRecipients),
+    toAddrs: addrs(m.toRecipients),
+    ccAddrs: addrs(m.ccRecipients),
   };
+}
+
+function addrs(list: GraphMessage["toRecipients"]): string[] {
+  return (list ?? []).map((r) => (r.emailAddress?.address ?? "").toLowerCase()).filter(Boolean);
 }
 
 function toLabel(list: GraphMessage["toRecipients"]): string {

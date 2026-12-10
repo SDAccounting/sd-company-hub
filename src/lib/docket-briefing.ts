@@ -22,9 +22,10 @@ interface Row {
   created_at: string;
   filed_at: string | null;
   filed_path: string | null;
+  cc_only: boolean;
 }
 
-const COLS = "msg_key, label, from_name, subject, web_link, received_at, task, deadline, unsure, draft_made, created_at, filed_at, filed_path";
+const COLS = "msg_key, label, from_name, subject, web_link, received_at, task, deadline, unsure, draft_made, created_at, filed_at, filed_path, cc_only";
 
 function line(r: Row, extra = ""): string {
   const who = esc(r.from_name ?? "Unknown sender");
@@ -56,7 +57,9 @@ export async function sendTriageBriefing(staffId: string): Promise<{ sent: boole
   ]);
   const waiting = (waitingRaw ?? []) as Row[];
   const fresh = (newRaw ?? []) as Row[];
-  const filed = (filedRaw ?? []) as Row[];
+  const filed = ((filedRaw ?? []) as Row[]).filter((r) => !r.cc_only);
+  // Emails where you were only CC'd (usually a client's mail): filed for you, listed here so you still see them.
+  const ccd = fresh.filter((r) => r.cc_only);
 
   const counts = { needs_me: 0, delegate: 0, fyi: 0, low: 0 };
   for (const r of fresh) counts[r.label]++;
@@ -79,7 +82,7 @@ export async function sendTriageBriefing(staffId: string): Promise<{ sent: boole
     })
     .join("");
 
-  const quiet = waiting.length === 0 && filed.length === 0 && deadlines.length === 0 && unsure.length === 0 && total === 0;
+  const quiet = ccd.length === 0 && waiting.length === 0 && filed.length === 0 && deadlines.length === 0 && unsure.length === 0 && total === 0;
   if (quiet) {
     await db.from("docket_triage_settings").update({ last_briefing_at: now.toISOString() }).eq("staff_id", staffId);
     return { sent: false, reason: "quiet" };
@@ -90,6 +93,7 @@ export async function sendTriageBriefing(staffId: string): Promise<{ sent: boole
 <div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#0f172a;line-height:1.45;max-width:640px">
   <h2 style="margin:0 0 6px">Inbox briefing</h2>
   <p style="margin:0 0 4px">Morning ${first}. Since the last briefing I sorted ${total} email${total === 1 ? "" : "s"}: ${counts.needs_me} need you, ${counts.delegate} to delegate, ${counts.fyi} FYI, ${counts.low} low.</p>
+  ${section("You were CC'd (nothing asked of you)", ccd.map((r) => line(r, ` <span style="color:#94a3b8">· ${r.filed_path ? `filed in ${esc(r.filed_path)}` : "left in your Inbox"}</span>${r.deadline ? ` <span style="color:#b91c1c">· ${esc(r.deadline)}</span>` : ""}`)))}
   ${section("Still waiting on you", needsMe.map((r) => line(r, r.draft_made ? ` <span style="color:#94a3b8">· reply draft in Drafts</span>` : "")))}
   ${section("Delegate drafts not sent yet", delegated.map((r) => line(r, r.draft_made ? ` <span style="color:#94a3b8">· forward draft in Drafts</span>` : "")))}
   ${section("Deadlines spotted", deadlines.map((r) => line(r, ` <span style="color:#b91c1c">· ${esc(r.deadline ?? "")}</span>`)))}
