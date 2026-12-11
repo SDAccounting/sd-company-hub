@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { toggleChecklistItem } from "../close-tracker/actions";
 import { claudeSkillLink } from "@/lib/close-schedule";
 
@@ -19,6 +19,7 @@ export interface DocketItem {
 
 export function DocketRow({ item }: { item: DocketItem }) {
   const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
   let due = "";
   if (item.due_date) {
     const [y, m, d] = item.due_date.split("-").map(Number);
@@ -31,7 +32,7 @@ export function DocketRow({ item }: { item: DocketItem }) {
         type="checkbox"
         checked={false}
         disabled={pending}
-        onChange={() => startTransition(() => toggleChecklistItem(item.id, item.closeId, item.clientId, true))}
+        onChange={() => startTransition(async () => setError((await toggleChecklistItem(item.id, item.closeId, item.clientId, true)).error ?? null))}
         className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-slate-900"
       />
       <div className="min-w-0 flex-1">
@@ -48,6 +49,7 @@ export function DocketRow({ item }: { item: DocketItem }) {
             {due && <span className="text-slate-500">Due {due}</span>}
           </span>
         </div>
+        {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
         {(item.how_to || item.claude_skill) && (
           <div className="mt-1 space-y-0.5 text-xs text-slate-500">
             {item.how_to && <p className="whitespace-pre-wrap">{item.how_to}</p>}

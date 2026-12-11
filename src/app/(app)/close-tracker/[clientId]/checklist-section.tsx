@@ -18,7 +18,9 @@ export function ChecklistSection({
   later,
   done,
   counts,
+  locked = false,
 }: {
+  locked?: boolean;
   phase: string;
   skipped: boolean;
   closeId: string;
@@ -54,7 +56,7 @@ export function ChecklistSection({
       <input
         type="checkbox"
         checked={skipped}
-        disabled={pendingSkip}
+        disabled={pendingSkip || locked}
         onChange={(e) => startSkip(async () => setError((await setCategorySkipped(clientId, phase, e.target.checked)).error ?? null))}
         className="h-3.5 w-3.5 accent-slate-900"
       />
@@ -89,6 +91,7 @@ export function ChecklistSection({
       onDrop={(e) => {
         e.preventDefault();
         setOver(false);
+        if (locked) return;
         const itemId = e.dataTransfer.getData("text/plain");
         if (!itemId) return;
         // A drop on a task puts it just before that task; anywhere else means the end of the category.

@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { updateRemitCell, updateMonthEnd, proofUrl, sendTestReminder, type CellAction } from "./actions";
+import { updateRemitCell, updateMonthEnd, updateFinancialsSent, proofUrl, sendTestReminder, type CellAction } from "./actions";
 import { REMIT_BY_KEY, MONTH_FULL, MONTHS } from "@/lib/remit";
 
 const MONTHS_IDX: Record<string, number> = Object.fromEntries(MONTHS.map((m, i) => [m, i]));
@@ -28,6 +28,7 @@ export interface BoardRow {
   notes: string;
   types: Record<string, { stateMonth: string; cell: CellData; setup: TypeSetup }>;
   monthEnd: { applies: boolean; date: string | null; by: string | null };
+  financialsSent: { date: string | null; by: string | null };
 }
 
 export interface OverdueItem {
@@ -105,7 +106,16 @@ export function Tracker(props: {
   // ---------------------------- month view ----------------------------
   const rowDone = (r: BoardRow) =>
     Object.entries(r.types).every(([key, t]) => isComplete(TYPE_BY_KEY.get(key)!, t.setup, t.cell)) &&
-    (!r.monthEnd.applies || !!r.monthEnd.date);
+    (!r.monthEnd.applies || (!!r.monthEnd.date && !!r.financialsSent.date));
+
+  function runFinancialsSent(clientId: string, sent: boolean) {
+    setMeError(null);
+    startMe(async () => {
+      const r = await updateFinancialsSent(clientId, closeMonth, closeYear, sent);
+      if (r.error) setMeError(r.error);
+      else router.refresh();
+    });
+  }
 
   function runMonthEnd(clientId: string, action: Parameters<typeof updateMonthEnd>[3]) {
     setMeError(null);
@@ -224,6 +234,9 @@ export function Tracker(props: {
                   <th className="px-2 py-3 text-center font-medium" title="The books for the previous month, closed while working in this tab">
                     {MONTH_FULL[closeMonth]} month-end
                   </th>
+                  <th className="px-2 py-3 text-center font-medium" title="Ticked once the financials have gone to the client">
+                    Financials sent
+                  </th>
                   {columns.map((k) => (
                     <th key={k} className="px-2 py-3 text-center font-medium">
                       {REMIT_BY_KEY.get(k)!.label.replace(/ \(.*\)$/, "")}
@@ -235,7 +248,7 @@ export function Tracker(props: {
               <tbody>
                 {visibleRows.length === 0 && (
                   <tr>
-                    <td colSpan={columns.length + 3} className="px-4 py-10 text-center text-slate-400">
+                    <td colSpan={columns.length + 4} className="px-4 py-10 text-center text-slate-400">
                       ✓ Nothing outstanding for {month}.
                     </td>
                   </tr>
@@ -291,6 +304,27 @@ export function Tracker(props: {
                             setMeDate(meMax);
                           }}
                           title={monthEnded ? `Click to set the ${MONTH_FULL[closeMonth]} close date` : `${MONTH_FULL[closeMonth]} hasn't ended yet, so it can't be closed`}
+                          className="h-5 w-5 rounded border-2 border-slate-300 hover:border-emerald-500 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:hover:border-slate-200"
+                        />
+                      )}
+                    </td>
+                    <td className="px-2 py-2 text-center">
+                      {!r.monthEnd.applies ? (
+                        <span className="text-slate-200">—</span>
+                      ) : r.financialsSent.date ? (
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600" title={`Sent ${r.financialsSent.date} by ${nameOf(r.financialsSent.by) ?? "someone"}`}>
+                          ✓ {new Date(`${r.financialsSent.date}T00:00:00Z`).toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: "UTC" })}
+                          {isAdmin && (
+                            <button disabled={mePending} onClick={() => confirm("Clear financials sent?") && runFinancialsSent(r.clientId, false)} className="font-normal text-slate-400 hover:text-red-600" title="Clear">
+                              ×
+                            </button>
+                          )}
+                        </span>
+                      ) : (
+                        <button
+                          disabled={!r.monthEnd.date || mePending}
+                          onClick={() => runFinancialsSent(r.clientId, true)}
+                          title={r.monthEnd.date ? "Click once the financials have been sent to the client" : "Close the month-end first"}
                           className="h-5 w-5 rounded border-2 border-slate-300 hover:border-emerald-500 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:hover:border-slate-200"
                         />
                       )}

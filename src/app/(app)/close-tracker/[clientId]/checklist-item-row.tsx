@@ -27,7 +27,10 @@ export function ChecklistItemRow({
   emails = [],
   people = [],
   series = null,
+  locked = false,
 }: {
+  /** The month is closed: nothing on it can be changed. */
+  locked?: boolean;
   people?: { id: string; name: string }[];
   /** The standing task this step came from, when it has one: its repeat schedule can be changed here. */
   series?: { frequency: Frequency; only_months: number[] | null; anchor_date: string | null; once_month: string | null; due_basis: DueBasis | null; due_offset_days: number; due_day: number | null } | null;
@@ -43,7 +46,8 @@ export function ChecklistItemRow({
   const [error, setError] = useState<string | null>(null);
   const due = dueLabel(item.due_date, item.is_done);
 
-  if (editing) {
+  const openSteps = (item.checklist ?? []).filter((s) => !s.done).length;
+  if (editing && !locked) {
     const task: EditableTask = {
       id: item.id,
       phase: item.phase,
@@ -81,7 +85,7 @@ export function ChecklistItemRow({
   return (
     <li
       data-item-id={item.id}
-      draggable
+      draggable={!locked}
       onDragStart={(e) => {
         e.dataTransfer.setData("text/plain", item.id);
         e.dataTransfer.effectAllowed = "move";
@@ -94,10 +98,11 @@ export function ChecklistItemRow({
       <input
         type="checkbox"
         checked={item.is_done}
-        disabled={pending}
+        disabled={pending || locked || (!item.is_done && openSteps > 0)}
+        title={locked ? "This month is closed." : !item.is_done && openSteps > 0 ? `Tick the ${openSteps} sub-step${openSteps === 1 ? "" : "s"} below first` : undefined}
         onChange={(e) => {
           const checked = e.target.checked;
-          startTransition(() => toggleChecklistItem(item.id, closeId, clientId, checked));
+          startTransition(async () => setError((await toggleChecklistItem(item.id, closeId, clientId, checked)).error ?? null));
         }}
         className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-slate-900"
       />
@@ -119,9 +124,12 @@ export function ChecklistItemRow({
             {due && (
               <span className={due.overdue ? "font-medium text-red-600" : "text-slate-400"}>Due {due.text}</span>
             )}
+            {!locked && (
             <button type="button" onClick={() => setEditing(true)} className="text-slate-400 hover:text-slate-800" title="Change this task for this month only">
               Edit
             </button>
+            )}
+            {!locked && (
             <button
               type="button"
               disabled={pending}
@@ -136,6 +144,7 @@ export function ChecklistItemRow({
             >
               Delete
             </button>
+            )}
           </span>
         </div>
         {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
@@ -146,7 +155,7 @@ export function ChecklistItemRow({
                 <input
                   type="checkbox"
                   checked={step.done}
-                  disabled={pending}
+                  disabled={pending || locked}
                   onChange={(e) => {
                     const checked = e.target.checked;
                     startTransition(async () => {

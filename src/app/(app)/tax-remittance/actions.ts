@@ -305,6 +305,51 @@ export async function updateMonthEnd(
   return {};
 }
 
+/**
+ * The "Financials sent" checkbox beside month-end: ticked once the month is closed and the
+ * financials have gone to the client. Anyone can tick it; only an admin can clear it.
+ */
+export async function updateFinancialsSent(clientId: string, closeMonth: string, closeYear: number, sent: boolean): Promise<{ error?: string }> {
+  const access = await getStaffAccess();
+  if (!access.staff) return { error: "Not signed in." };
+  const me = access.staff;
+  if (!(MONTHS as readonly string[]).includes(closeMonth)) return { error: "Unknown month." };
+  const supabase = await createClient();
+  const [{ data: client }, { data: monthEnd }, { data: existing }] = await Promise.all([
+    supabase.from("clients").select("display_name").eq("id", clientId).maybeSingle<{ display_name: string }>(),
+    supabase.from("remit_cells").select("filed_date").eq("client_id", clientId).eq("year", closeYear).eq("month", closeMonth).eq("field_type", "monthend").maybeSingle<{ filed_date: string | null }>(),
+    supabase.from("remit_cells").select("filed_date").eq("client_id", clientId).eq("year", closeYear).eq("month", closeMonth).eq("field_type", "financials_sent").maybeSingle<{ filed_date: string | null }>(),
+  ]);
+  if (!client) return { error: "Client not found." };
+  if (sent) {
+    if (!monthEnd?.filed_date) return { error: "Close the month-end first." };
+    if (existing?.filed_date) return { error: "Already marked as sent." };
+  } else if (me.role !== "admin") {
+    return { error: "Only an admin can clear this." };
+  }
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(new Date());
+  const { error } = await supabase
+    .from("remit_cells")
+    .upsert(
+      { client_id: clientId, year: closeYear, month: closeMonth, field_type: "financials_sent", filed_date: sent ? today : null, filed_staff_id: sent ? me.id : null, updated_at: new Date().toISOString() },
+      { onConflict: "client_id,year,month,field_type" },
+    );
+  if (error) return { error: error.message };
+  await supabase.from("remit_audit_log").insert({
+    staff_id: me.id,
+    staff_name: me.full_name,
+    action: sent ? "Financials sent" : "Financials sent cleared",
+    client_id: clientId,
+    client_name: client.display_name,
+    month: closeMonth,
+    field_type: "financials_sent",
+    detail: sent ? today : "",
+  });
+  revalidatePath("/tax-remittance");
+  revalidatePath(`/close-tracker/${clientId}`);
+  return {};
+}
+
 /** Admin only: emails the signed-in admin their own reminder, to check the format. */
 export async function sendTestReminder(): Promise<{ message: string }> {
   const access = await getStaffAccess();

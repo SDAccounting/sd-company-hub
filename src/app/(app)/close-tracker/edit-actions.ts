@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { LOCKED_MESSAGE, closeIsLocked } from "@/lib/close-flow";
 import { loadCategories } from "@/lib/close-categories";
 import { itemsForTask, makeDueFor, type TaskRow } from "@/lib/close-build";
 import { type DueBasis, type Frequency, type TaskRole } from "@/lib/close-schedule";
@@ -59,6 +60,7 @@ export async function saveTask(scope: TaskScope, id: string | null, input: TaskI
   const title = input.title.trim();
   if (!title) return { error: "Give the task a name." };
   const supabase = await createClient();
+  if (scope.kind === "close" && (await closeIsLocked(supabase, scope.closeId))) return { error: LOCKED_MESSAGE };
   const table = TABLE[scope.kind];
   const templateId = scope.kind === "template" ? await defaultTemplateId(supabase) : undefined;
   if (scope.kind === "template" && !templateId) return { error: "No default template found." };
@@ -228,6 +230,7 @@ export async function saveTask(scope: TaskScope, id: string | null, input: TaskI
 
 export async function deleteTask(scope: TaskScope, id: string): Promise<Result> {
   const supabase = await createClient();
+  if (scope.kind === "close" && (await closeIsLocked(supabase, scope.closeId))) return { error: LOCKED_MESSAGE };
   const { error } = await supabase.from(TABLE[scope.kind]).delete().eq("id", id);
   if (error) return { error: error.message };
   refresh(scope);
@@ -240,6 +243,7 @@ export async function deleteTask(scope: TaskScope, id: string): Promise<Result> 
  */
 export async function moveChecklistItem(closeId: string, clientId: string, itemId: string, phase: string, beforeId: string | null): Promise<Result> {
   const supabase = await createClient();
+  if (await closeIsLocked(supabase, closeId)) return { error: LOCKED_MESSAGE };
   const { data: rows, error } = await supabase
     .from("close_checklist_items")
     .select("id, sort_order")
@@ -264,12 +268,15 @@ export async function moveChecklistItem(closeId: string, clientId: string, itemI
 /** Ticks one sub-step of a live task. */
 export async function toggleChecklistStep(itemId: string, clientId: string, index: number, done: boolean): Promise<Result> {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("close_checklist_items").select("checklist").eq("id", itemId).maybeSingle();
+  const { data, error } = await supabase.from("close_checklist_items").select("checklist, close_id, is_done").eq("id", itemId).maybeSingle();
   if (error) return { error: error.message };
+  if (data?.close_id && (await closeIsLocked(supabase, data.close_id as string))) return { error: LOCKED_MESSAGE };
   const steps = (data?.checklist as { text: string; done: boolean }[] | null) ?? [];
   if (!steps[index]) return { error: "That step is gone." };
   steps[index] = { ...steps[index], done };
-  const { error: upErr } = await supabase.from("close_checklist_items").update({ checklist: steps }).eq("id", itemId);
+  // Unticking a sub-step of a finished task reopens the task.
+  const reopen = !done && data?.is_done ? { is_done: false, done_by: null, done_at: null } : {};
+  const { error: upErr } = await supabase.from("close_checklist_items").update({ checklist: steps, ...reopen }).eq("id", itemId);
   if (upErr) return { error: upErr.message };
   revalidatePath(`/close-tracker/${clientId}`);
   return {};

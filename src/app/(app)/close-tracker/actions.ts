@@ -6,6 +6,8 @@ import { closeMonthDate } from "@/lib/close-tracker";
 import { loadCategories } from "@/lib/close-categories";
 import { itemsForTask, makeDueFor, type NewItem, type TaskRow } from "@/lib/close-build";
 import type { CloseStatus } from "@/lib/types";
+import { MONTHS, monthEndApplies } from "@/lib/remit";
+import { LOCKED_MESSAGE, closeIsLocked, readyForReview } from "@/lib/close-flow";
 
 /**
  * Creates the close for the previous month (statements dated then, worked now):
@@ -214,14 +216,59 @@ export async function startClose(clientId: string) {
   revalidatePath(`/close-tracker/${clientId}`);
 }
 
-export async function toggleChecklistItem(itemId: string, closeId: string, clientId: string, done: boolean) {
+/** When the bookkeeping steps are all done, ticks the month-end box on the tax remittance dashboard. */
+async function autoMonthEnd(supabase: Awaited<ReturnType<typeof createClient>>, closeId: string, clientId: string, staff: { id: string; full_name: string } | null) {
+  if (!staff) return;
+  const [{ data: close }, { data: client }] = await Promise.all([
+    supabase.from("client_closes").select("month_date").eq("id", closeId).maybeSingle(),
+    supabase.from("clients").select("display_name, month_end_freq, month_end_anchor, month_end_annual_month").eq("id", clientId).maybeSingle(),
+  ]);
+  if (!close || !client) return;
+  const [year, month] = String(close.month_date).split("-").map(Number);
+  const closeMonth = MONTHS[month - 1];
+  if (!monthEndApplies({ freq: client.month_end_freq, anchor: client.month_end_anchor, annualMonth: client.month_end_annual_month ?? "" }, closeMonth)) return;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(new Date());
+  if (today <= new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10)) return;
+  const { data: existing } = await supabase
+    .from("remit_cells")
+    .select("filed_date")
+    .eq("client_id", clientId)
+    .eq("year", year)
+    .eq("month", closeMonth)
+    .eq("field_type", "monthend")
+    .maybeSingle();
+  if (existing?.filed_date) return;
+  const { error } = await supabase
+    .from("remit_cells")
+    .upsert({ client_id: clientId, year, month: closeMonth, field_type: "monthend", filed_date: today, filed_staff_id: staff.id, updated_at: new Date().toISOString() }, { onConflict: "client_id,year,month,field_type" });
+  if (error) return;
+  await supabase.from("remit_audit_log").insert({
+    staff_id: staff.id,
+    staff_name: staff.full_name,
+    action: "Month-end complete",
+    client_id: clientId,
+    client_name: client.display_name,
+    month: closeMonth,
+    field_type: "monthend",
+    detail: today + " (automatic: all bookkeeping steps done in the Close Tracker)",
+  });
+  revalidatePath("/tax-remittance");
+}
+
+export async function toggleChecklistItem(itemId: string, closeId: string, clientId: string, done: boolean): Promise<{ error?: string }> {
   const supabase = await createClient();
+  if (await closeIsLocked(supabase, closeId)) return { error: LOCKED_MESSAGE };
+  if (done) {
+    const { data: item } = await supabase.from("close_checklist_items").select("checklist").eq("id", itemId).maybeSingle();
+    const steps = (item?.checklist as { done: boolean }[] | null) ?? [];
+    if (steps.some((s) => !s.done)) return { error: "Tick every sub-step first. The task can only be completed once they are all done." };
+  }
 
   const {
     data: { user },
   } = await supabase.auth.getUser();
   const { data: staff } = user
-    ? await supabase.from("staff").select("id").eq("auth_user_id", user.id).maybeSingle()
+    ? await supabase.from("staff").select("id, full_name").eq("auth_user_id", user.id).maybeSingle()
     : { data: null };
 
   await supabase
@@ -243,6 +290,8 @@ export async function toggleChecklistItem(itemId: string, closeId: string, clien
   const skippedCats = new Set((skipRows ?? []).map((r) => r.category as string));
   const items = (allItems ?? []).filter((i) => !skippedCats.has(i.phase));
 
+  if (done && readyForReview(allItems ?? [], skippedCats)) await autoMonthEnd(supabase, closeId, clientId, staff as { id: string; full_name: string } | null);
+
   const allDone = items.length > 0 && items.every((i) => i.is_done);
   const nextStatus: CloseStatus = allDone ? "done" : "in_progress";
 
@@ -257,6 +306,22 @@ export async function toggleChecklistItem(itemId: string, closeId: string, clien
   revalidatePath("/close-tracker");
   revalidatePath(`/close-tracker/${clientId}`);
   revalidatePath("/docket");
+  return {};
+}
+
+/** Admin only: reopens a closed month so it can be edited again. */
+export async function reopenClose(closeId: string, clientId: string): Promise<{ error?: string }> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const { data: staff } = user ? await supabase.from("staff").select("role").eq("auth_user_id", user.id).maybeSingle() : { data: null };
+  if (staff?.role !== "admin") return { error: "Only an admin can reopen a closed month." };
+  const { error } = await supabase.from("client_closes").update({ status: "in_progress", completed_at: null }).eq("id", closeId);
+  if (error) return { error: error.message };
+  revalidatePath("/close-tracker");
+  revalidatePath(`/close-tracker/${clientId}`);
+  return {};
 }
 
 export async function setCloseAssignment(

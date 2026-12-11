@@ -57,13 +57,14 @@ export default async function TaxRemittancePage({ searchParams }: { searchParams
     supabase.from("staff").select("id, full_name").eq("active", true).order("full_name").returns<{ id: string; full_name: string }[]>(),
     supabase
       .from("remit_cells")
-      .select("client_id, filed_date, filed_staff_id")
-      .eq("field_type", "monthend")
+      .select("client_id, field_type, filed_date, filed_staff_id")
+      .in("field_type", ["monthend", "financials_sent"])
       .eq("year", closeYear)
       .eq("month", closeMonth)
-      .returns<{ client_id: string; filed_date: string | null; filed_staff_id: string | null }[]>(),
+      .returns<{ client_id: string; field_type: string; filed_date: string | null; filed_staff_id: string | null }[]>(),
   ]);
-  const closes = new Map((closeRows ?? []).filter((r) => r.filed_date).map((r) => [r.client_id, r]));
+  const closes = new Map((closeRows ?? []).filter((r) => r.filed_date && r.field_type === "monthend").map((r) => [r.client_id, r]));
+  const sentRows = new Map((closeRows ?? []).filter((r) => r.filed_date && r.field_type === "financials_sent").map((r) => [r.client_id, r]));
 
   // client -> key -> setup
   const setups = new Map<string, Map<string, TypeSetup>>();
@@ -139,6 +140,7 @@ export default async function TaxRemittancePage({ searchParams }: { searchParams
       notes: c.remit_notes ?? "",
       types,
       monthEnd: { applies: meApplies, date: closes.get(c.id)?.filed_date ?? null, by: closes.get(c.id)?.filed_staff_id ?? null },
+      financialsSent: { date: sentRows.get(c.id)?.filed_date ?? null, by: sentRows.get(c.id)?.filed_staff_id ?? null },
     });
   }
 
