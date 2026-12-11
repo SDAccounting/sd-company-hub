@@ -31,17 +31,20 @@ export async function GET(request: Request) {
   // 1. Docket inbox checks.
   const db = createAdminClient();
   const { data: people } = await db.from("docket_ms_connections").select("staff_id").returns<{ staff_id: string }[]>();
-  const scans = [];
-  for (const p of people ?? []) {
-    scans.push({ staffId: p.staff_id, ...(await scanInbox(p.staff_id)) });
-    await scanForFiling(p.staff_id, "new").catch(() => null);
-  }
+  // Everyone at once: one after another, five people took long enough to hit the 60 second limit and
+  // whoever was last in line (sometimes the person with the most to sort) never got scanned.
+  const scans = await Promise.all(
+    (people ?? []).map(async (p) => {
+      const r = await scanInbox(p.staff_id).catch((e) => ({ ok: false as const, error: e instanceof Error ? e.message : "scan failed" }));
+      await scanForFiling(p.staff_id, "new").catch(() => null);
+      return { staffId: p.staff_id, ...r };
+    }),
+  );
 
   // 1b. Inbox triage briefing emails (only for people who switched them on).
-  const briefings: { staffId: string; sent: boolean; reason?: string }[] = [];
-  for (const p of people ?? []) {
-    briefings.push({ staffId: p.staff_id, ...(await sendTriageBriefing(p.staff_id).catch((e) => ({ sent: false, reason: e instanceof Error ? e.message : "failed" }))) });
-  }
+  const briefings: { staffId: string; sent: boolean; reason?: string }[] = await Promise.all(
+    (people ?? []).map(async (p) => ({ staffId: p.staff_id, ...(await sendTriageBriefing(p.staff_id).catch((e) => ({ sent: false, reason: e instanceof Error ? e.message : "failed" }))) })),
+  );
 
   // 2. Remittance reminder emails.
   const reminders: { to: string; items: number; sent: boolean; error?: string }[] = [];
