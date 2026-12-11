@@ -197,10 +197,14 @@ export default async function ClientClosePage({
                   {" · "}Financials sent: {financialsSentDate ? financialsSentDate : "not yet"}
                 </p>
               </div>
-              {reviewReady && (
+              {monthEndDate ? (
                 <a href={monthlyReviewLink(client.display_name, monthLabel, clientReviewSkill(client.display_name, client.review_skill))} target="_blank" rel="noopener noreferrer" className="rounded-md bg-orange-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-orange-700">
                   Run the monthly review in Claude →
                 </a>
+              ) : (
+                <span title="Available once the month-end box is ticked on the tax remittance dashboard" className="cursor-not-allowed rounded-md bg-slate-200 px-3 py-1.5 text-sm font-medium text-slate-400">
+                  Run the monthly review in Claude →
+                </span>
               )}
             </div>
           </div>
