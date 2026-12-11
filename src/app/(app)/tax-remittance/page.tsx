@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 interface ClientRow {
   id: string;
   display_name: string;
+  in_close_tracker: boolean | null;
   remit_owner_staff_id: string | null;
   remit_notes: string | null;
   month_end_freq: "none" | "monthly" | "quarterly" | "annual";
@@ -45,7 +46,7 @@ export default async function TaxRemittancePage({ searchParams }: { searchParams
   const [{ data: clients }, { data: taxRows }, { data: cellRows }, { data: staff }, { data: closeRows }] = await Promise.all([
     supabase
       .from("clients")
-      .select("id, display_name, remit_owner_staff_id, remit_notes, month_end_freq, month_end_anchor, month_end_annual_month")
+      .select("id, display_name, in_close_tracker, remit_owner_staff_id, remit_notes, month_end_freq, month_end_anchor, month_end_annual_month")
       .eq("status", "active")
       .order("display_name")
       .returns<ClientRow[]>(),
@@ -139,6 +140,7 @@ export default async function TaxRemittancePage({ searchParams }: { searchParams
       ownerId: c.remit_owner_staff_id,
       notes: c.remit_notes ?? "",
       types,
+      autoMonthEnd: !!c.in_close_tracker,
       monthEnd: { applies: meApplies, date: closes.get(c.id)?.filed_date ?? null, by: closes.get(c.id)?.filed_staff_id ?? null },
       financialsSent: { date: sentRows.get(c.id)?.filed_date ?? null, by: sentRows.get(c.id)?.filed_staff_id ?? null },
     });

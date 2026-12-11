@@ -27,6 +27,8 @@ export interface BoardRow {
   ownerId: string | null;
   notes: string;
   types: Record<string, { stateMonth: string; cell: CellData; setup: TypeSetup }>;
+  /** Clients worked in the Close Tracker: their month-end box ticks automatically, never by hand. */
+  autoMonthEnd: boolean;
   monthEnd: { applies: boolean; date: string | null; by: string | null };
   financialsSent: { date: string | null; by: string | null };
 }
@@ -298,12 +300,12 @@ export function Tracker(props: {
                         </span>
                       ) : (
                         <button
-                          disabled={!monthEnded}
+                          disabled={!monthEnded || r.autoMonthEnd}
                           onClick={() => {
                             setMePick(r.clientId);
                             setMeDate(meMax);
                           }}
-                          title={monthEnded ? `Click to set the ${MONTH_FULL[closeMonth]} close date` : `${MONTH_FULL[closeMonth]} hasn't ended yet, so it can't be closed`}
+                          title={r.autoMonthEnd ? "Ticks automatically when every bookkeeping task in the Close Tracker is done" : monthEnded ? `Click to set the ${MONTH_FULL[closeMonth]} close date` : `${MONTH_FULL[closeMonth]} hasn't ended yet, so it can't be closed`}
                           className="h-5 w-5 rounded border-2 border-slate-300 hover:border-emerald-500 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:hover:border-slate-200"
                         />
                       )}
