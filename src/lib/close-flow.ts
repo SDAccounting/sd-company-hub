@@ -21,11 +21,8 @@ export async function closeIsLocked(supabase: SupabaseClient, closeId: string): 
   return data?.status === "done";
 }
 
-/** The prompt the staff member runs in Claude: the monthly review, with the close-transaction checks folded in. */
+/** The prompt the staff member runs in Claude: the month-end review, which includes the transaction checks and the client's saved profile. */
 export function monthlyReviewLink(clientName: string, monthLabel: string): string {
-  const prompt =
-    `Use the monthly-review skill for ${clientName}, ${monthLabel} close. ` +
-    `Include the close-transaction-checks (transactions without payees, lines coded to parent accounts, expense and tax-code inconsistencies) ` +
-    `in the review, propose fixes, and apply only what I approve.`;
+  const prompt = `Use the month-end-review skill for ${clientName}, ${monthLabel} close.`;
   return "https://claude.ai/new?q=" + encodeURIComponent(prompt);
 }
