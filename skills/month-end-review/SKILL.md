@@ -135,6 +135,12 @@ Then, exceptions only:
 
 Area is one of: reconciliation, no payee, parent account, coding, tax, recurring, balance sheet, P&L, aging. For each check give the count first. Below the table list the checks you couldn't run and why. No commentary paragraphs and no recap of what passed.
 
+**Always create the downloadable punch-list CSV** so the staff member can open it and work through the issues without asking anyone. Write it to a file named **`Month-End Review - <Client name> - <YYYY-MM>.csv`** and give the user the file (not just a path). One row per punch-list item, in the same order, with these columns exactly:
+
+`#, Priority, Area, Account, Date, Payee, Amount, Issue, Proposed fix, Needs client (Y/N), QBO id, Status, Notes`
+
+Status starts as `Open` and Notes starts blank so staff can fill them in. Include reconciliation flags, recurring-payment gaps and sales-tax exceptions as rows too, so the CSV is the whole to-do list. Plain text only, no credentials. If the client's profile says something different about the file, follow the profile.
+
 ## Step 9: Fixing (only after the preparer approves)
 
 1. Each punch-list item has a proposed fix: the payee to set (only when the memo makes it obvious), the account to recode to, or the tax code to use. Items that need the client are marked **ask client** and not changed.
@@ -176,6 +182,11 @@ Last updated: <date> by <preparer>   Basis: <accrual/cash>   HST: <registered / 
 
 ## Notes
 - <anything else the next preparer should know>
+
+## Output
+- Always create the downloadable punch-list CSV (see Step 8), named "Month-End Review - <Client name> - <YYYY-MM>.csv".
 ```
+
+Every client profile must include the Output section, so the CSV is produced on every run.
 
 On a later run, treat the profile as the preparer's standing instructions: apply it, say in one line if anything in it looks out of date (for example an expected recurring payment that has stopped for three months), and offer to update it.
