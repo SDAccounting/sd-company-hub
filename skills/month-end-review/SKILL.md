@@ -97,7 +97,7 @@ Classify each month: **Present**, **Missing** (including a gap in M-1), **Double
 
 ## Step 6: P&L checks
 
-1. Revenue and each material expense line against M-1 and the three-month average. Flag moves over 25% **and** over a dollar threshold that matters for this client (default $1,000, lower for small clients, or the profile's threshold). Name the driver from the vendor report when visible.
+1. Revenue and each material expense line against M-1 and the three-month average. Flag moves over 25% **and** over a dollar threshold that matters for this client (default 1,000 dollars, lower for small clients, or the profile's threshold). Name the driver from the vendor report when visible.
 2. Amounts posted directly to a parent account with sub-accounts (same as Step 3).
 3. Uncategorized Income/Expense, or anything in an obviously wrong category.
 4. Pass-through items (resold or rebilled costs): income and cost should move together.
