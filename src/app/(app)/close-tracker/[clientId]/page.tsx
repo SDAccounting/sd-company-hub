@@ -15,7 +15,7 @@ import { MonthPicker } from "./month-picker";
 import { ReopenButton } from "./reopen-button";
 import { getStaffAccess } from "@/lib/access";
 import { MONTHS } from "@/lib/remit";
-import { monthlyReviewLink, readyForReview } from "@/lib/close-flow";
+import { clientReviewSkill, monthlyReviewLink, readyForReview } from "@/lib/close-flow";
 
 export const dynamic = "force-dynamic";
 
@@ -198,7 +198,7 @@ export default async function ClientClosePage({
                 </p>
               </div>
               {reviewReady && (
-                <a href={monthlyReviewLink(client.display_name, monthLabel)} target="_blank" rel="noopener noreferrer" className="rounded-md bg-orange-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-orange-700">
+                <a href={monthlyReviewLink(client.display_name, monthLabel, clientReviewSkill(client.display_name, client.review_skill))} target="_blank" rel="noopener noreferrer" className="rounded-md bg-orange-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-orange-700">
                   Run the monthly review in Claude →
                 </a>
               )}

@@ -39,6 +39,7 @@ export interface Client {
   year_end: string | null; // stored as MM-DD
   accounting_software: string | null;
   qbo_realm_id: string | null;
+  review_skill?: string | null;
   accountant_firm: string | null;
   accountant_name: string | null;
   accountant_phone: string | null;
