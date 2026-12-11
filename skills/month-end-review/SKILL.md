@@ -153,9 +153,9 @@ Status starts as `Open` and Notes starts blank so staff can fill them in. Includ
 
 Client profiles are **Claude skills, not files in SharePoint.** On a first run, or when the preparer says a check isn't relevant for this client, create or update the client's skill:
 
-- Folder and name: **`month-end-review-<client>`** (lowercase, hyphens, the client's short name), with a `SKILL.md` whose frontmatter has that `name` and a one-line `description` ("Month-end review profile for <Client name>: apply with the month-end-review skill").
-- Save it in the Hub repo under `skills/month-end-review-<client>/` and install it for Claude Code in `~/.claude/skills/month-end-review-<client>/`; build a zip of the folder for uploading to the Claude app so the whole team has it.
-- Show the preparer the text and get a yes before saving. Never save profiles to SharePoint.
+- Name: **`month-end-review-<client>`** (lowercase, hyphens, the client's short name), with a `SKILL.md` whose frontmatter has that `name` and a one-line `description`.
+- Show the preparer the skill text, then tell them to say **"save"** (first run) or **"update"** (later runs). On "save" or "update", build the skill as a skill file with the skill-creation tool and hand it over so the preparer can click Save skill in the chat; updating keeps the same name so it replaces the old one. If this chat can't create a saveable skill file, give the zipped skill folder instead and say where to upload it (Settings, Skills).
+- Never save profiles to SharePoint. Only the preparer saves the skill; do not claim it is saved until they confirm.
 
 Keep it short and in these sections, plain text, no credentials of any kind:
 
