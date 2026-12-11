@@ -139,7 +139,7 @@ Area is one of: reconciliation, no payee, parent account, coding, tax, recurring
 
 `#, Priority, Area, Account, Date, Payee, Amount, Issue, Proposed fix, Needs client (Y/N), QBO id, Status, Notes`
 
-Status starts as `Open` and Notes starts blank so staff can fill them in. Include reconciliation flags, recurring-payment gaps and sales-tax exceptions as rows too, so the CSV is the whole to-do list. Plain text only, no credentials. If the client's profile says something different about the file, follow the profile.
+Status starts as `Open` and Notes starts blank so staff can fill them in. Include reconciliation flags, recurring-payment gaps and sales-tax exceptions as rows too, so the CSV is the whole to-do list. Deliver it as a downloadable file in the chat (attach it with the file-sending tool so the preparer can download it right there). **Do not upload the CSV to SharePoint or save it in the client's folder**; only the client profile is saved to SharePoint. Plain text only, no credentials. If the client's profile says something different about the file, follow the profile.
 
 ## Step 9: Fixing (only after the preparer approves)
 
