@@ -1,5 +1,11 @@
+---
+name: month-end-review-jds-hvac
+description: Month-end review profile for JDS HVAC Solutions Inc. Load with the month-end-review skill whenever reviewing this client.
+---
 # Month-End Review Profile - JDS HVAC Solutions Inc.
 Last updated: 2026-12-11 by Brad Kernohan   Basis: accrual   HST: registered (13% HST ON)
+
+When reviewing this client, run the month-end-review skill and apply everything below.
 
 ## Skip these checks
 - None yet. Rent, utilities and loan payments are not in the books; confirm with the client before skipping them (see Notes).
@@ -42,4 +48,4 @@ Last updated: 2026-12-11 by Brad Kernohan   Basis: accrual   HST: registered (13
 - First run was November 2026.
 
 ## Output
-- Always create the downloadable punch-list CSV (see Step 8), named "Month-End Review - JDS HVAC Solutions Inc. - <YYYY-MM>.csv".
+- Always create the downloadable punch-list CSV (see Step 8), named "Month-End Review - JDS HVAC Solutions Inc. - <YYYY-MM>.csv". Never save it to SharePoint.

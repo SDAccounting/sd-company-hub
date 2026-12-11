@@ -1,22 +1,21 @@
 ---
 name: month-end-review
-description: S+D's month-end review for one client and one close month, run from the Company Hub close tracker. Combines the monthly review (reconciliations, recurring payments, three-month coding and sales-tax consistency, clearing and liability accounts, P&L movement, aging) with the transaction checks (no payee, lines coded to parent accounts, expense and tax-code inconsistency), proposes fixes, and applies only what the preparer approves. Starts from a base set of checks, then saves a profile for each client the first time it is run (what to skip, expected recurring payments, tax habits) and uses that profile on every later run. Use when staff say "run the month-end review for [client]", "monthly review for [client]", "is [client] ready to close", "no payees for [client]", "expense inconsistency", "tax inconsistency", or "coded to parent accounts".
+description: S+D's month-end review for one client and one close month, run from the Company Hub close tracker. Combines the monthly review (reconciliations, recurring payments, three-month coding and sales-tax consistency, clearing and liability accounts, P&L movement, aging) with the transaction checks (no payee, lines coded to parent accounts, expense and tax-code inconsistency), proposes fixes, and applies only what the preparer approves. Starts from a base set of checks, then creates a client skill named month-end-review-<client> the first time it is run (what to skip, expected recurring payments, tax habits) and uses it on every later run. Use when staff say "run the month-end review for [client]", "monthly review for [client]", "is [client] ready to close", "no payees for [client]", "expense inconsistency", "tax inconsistency", or "coded to parent accounts".
 ---
 
 # Month-end review (QBO, via QuickBooks Labs)
 
 One pass over one client's month that decides whether it can close, finds what needs fixing, and fixes what the preparer approves. It covers everything the old monthly-review and close-transaction-checks skills did, in one run.
 
-Work in this order: profile, connect, reconciliations, transactions, recurring payments, balance sheet, P&L, aging, punch list, fixes, save profile.
+Work in this order: profile, connect, reconciliations, transactions, recurring payments, balance sheet, P&L, aging, punch list, fixes, create client skill.
 
 ## Step 0: The client profile
 
 The checks below are the **base**. Every client gets their own saved copy of what differs, so a client's known quirks are not flagged again every month.
 
-1. Look for the client's profile first: search the firm's SharePoint (Microsoft 365 connector, `sharepoint_search`) for a file named **`Month-End Review Profile - <Client name>.md`**, normally in that client's folder under the client info / accounts area.
-2. **Found:** read it and apply it for the whole run. It lists checks to skip, accounts to ignore, recurring payments to expect, vendors that never or always carry tax, known exceptions, and thresholds. Say in one line which profile you loaded and its last-updated date. A profile can only switch checks off or tune them; it never lets a hard gate (Step 2 reconciliation) be skipped without the preparer saying so in this run.
-3. **Not found (first run for this client):** run the full base checks, and say it is a first run. At the end (Step 10) propose a profile from what you learned and what the preparer tells you to skip, and save it.
-4. If the SharePoint connector can't be reached, run the base checks, then print the profile at the end for the preparer to save into the client's folder under that file name.
+1. Look for the client's own skill first: an installed skill named **`month-end-review-<client>`**, where `<client>` is the client's short name in lowercase with hyphens (JDS HVAC Solutions Inc. is `month-end-review-jds-hvac`). Check the skills list; if it is there, load it.
+2. **Found:** apply it for the whole run. It lists checks to skip, accounts to ignore, recurring payments to expect, vendors that never or always carry tax, known exceptions, and thresholds. Say in one line which client skill you loaded and its last-updated date. A client skill can only switch checks off or tune them; it never lets a hard gate (Step 2 reconciliation) be skipped without the preparer saying so in this run.
+3. **Not found (first run for this client):** run the full base checks, and say it is a first run. At the end (Step 10) create the client skill from what you learned and what the preparer tells you to skip.
 
 ## Step 1: Connect and pull the reports
 
@@ -150,21 +149,31 @@ Status starts as `Open` and Notes starts blank so staff can fill them in. Includ
 5. Finish with what changed (counts and a short list) and what is left. Tell the preparer to tick Transaction Review & Reconciliation in the Hub, then to send the financials and tick Financials sent on the tax remittance dashboard.
 6. Year-end, CRA statements of account and the client snapshot are separate: point to year-end-review for a CRA rec or a full-year check, and mention monthly-client-snapshot as the next step when the review passes.
 
-## Step 10: Save the client profile
+## Step 10: Create or update the client skill
 
-On a first run, or when the preparer says a check isn't relevant for this client, offer to create or update **`Month-End Review Profile - <Client name>.md`** and save it with the Microsoft 365 connector (`sharepoint_upload_file` for a new one, `sharepoint_update_file` for an existing one) in the client's folder. Show the profile text and get a yes before saving. If the connector can't write, print it for the preparer to save.
+Client profiles are **Claude skills, not files in SharePoint.** On a first run, or when the preparer says a check isn't relevant for this client, create or update the client's skill:
 
-Keep the profile short and in these sections, plain text, no credentials of any kind:
+- Folder and name: **`month-end-review-<client>`** (lowercase, hyphens, the client's short name), with a `SKILL.md` whose frontmatter has that `name` and a one-line `description` ("Month-end review profile for <Client name>: apply with the month-end-review skill").
+- Save it in the Hub repo under `skills/month-end-review-<client>/` and install it for Claude Code in `~/.claude/skills/month-end-review-<client>/`; build a zip of the folder for uploading to the Claude app so the whole team has it.
+- Show the preparer the text and get a yes before saving. Never save profiles to SharePoint.
+
+Keep it short and in these sections, plain text, no credentials of any kind:
 
 ```
+---
+name: month-end-review-<client>
+description: Month-end review profile for <Client name>. Load with the month-end-review skill whenever reviewing this client.
+---
 # Month-End Review Profile - <Client name>
 Last updated: <date> by <preparer>   Basis: <accrual/cash>   HST: <registered / quick method / not registered>
 
+When reviewing this client, run the month-end-review skill and apply everything below.
+
 ## Skip these checks
-- <check and why, e.g. "Utilities: included in rent">
+- <check and why>
 
 ## Accounts to ignore
-- <account or clearing account and why>
+- <account and why>
 
 ## Expected recurring payments
 - <vendor / account, normal amount, usual day, how many per month>
@@ -175,7 +184,7 @@ Last updated: <date> by <preparer>   Basis: <accrual/cash>   HST: <registered / 
 - Meals: <meals code to use>
 
 ## Known exceptions
-- <thing that looks wrong but is correct, so it isn't flagged again>
+- <thing that looks wrong but is correct>
 
 ## Thresholds
 - P&L move: <$ and %> ; stale item: <days>
@@ -184,9 +193,7 @@ Last updated: <date> by <preparer>   Basis: <accrual/cash>   HST: <registered / 
 - <anything else the next preparer should know>
 
 ## Output
-- Always create the downloadable punch-list CSV (see Step 8), named "Month-End Review - <Client name> - <YYYY-MM>.csv".
+- Always create the downloadable punch-list CSV (Step 8), named "Month-End Review - <Client name> - <YYYY-MM>.csv". Never save it to SharePoint.
 ```
 
-Every client profile must include the Output section, so the CSV is produced on every run.
-
-On a later run, treat the profile as the preparer's standing instructions: apply it, say in one line if anything in it looks out of date (for example an expected recurring payment that has stopped for three months), and offer to update it.
+On a later run, treat the client skill as the preparer's standing instructions: apply it, say in one line if anything in it looks out of date, and offer to update it.
