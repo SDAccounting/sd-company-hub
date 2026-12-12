@@ -20,7 +20,6 @@ const TEXT_FIELDS = [
   "eht_number",
   "year_end",
   "accounting_software",
-  "review_skill",
   "accountant_firm",
   "accountant_name",
   "accountant_phone",

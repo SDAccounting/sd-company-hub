@@ -13,9 +13,11 @@ import type { DueBasis, Frequency } from "@/lib/close-schedule";
 import { ClientTimesheet } from "../../clients/[id]/client-timesheet";
 import { MonthPicker } from "./month-picker";
 import { ReopenButton } from "./reopen-button";
+import { ReviewButton } from "./review-button";
+import { ProfileCard } from "./profile-card";
 import { getStaffAccess } from "@/lib/access";
 import { MONTHS } from "@/lib/remit";
-import { clientReviewSkill, monthlyReviewLink, readyForReview } from "@/lib/close-flow";
+import { buildReviewPrompt, readyForReview } from "@/lib/close-flow";
 
 export const dynamic = "force-dynamic";
 
@@ -197,17 +199,11 @@ export default async function ClientClosePage({
                   {" · "}Financials sent: {financialsSentDate ? financialsSentDate : "not yet"}
                 </p>
               </div>
-              {monthEndDate ? (
-                <a href={monthlyReviewLink(client.display_name, monthLabel, clientReviewSkill(client.display_name, client.review_skill))} target="_blank" rel="noopener noreferrer" className="rounded-md bg-orange-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-orange-700">
-                  Run the monthly review in Claude →
-                </a>
-              ) : (
-                <span title="Available once the month-end box is ticked on the tax remittance dashboard" className="cursor-not-allowed rounded-md bg-slate-200 px-3 py-1.5 text-sm font-medium text-slate-400">
-                  Run the monthly review in Claude →
-                </span>
-              )}
+              <ReviewButton enabled={!!monthEndDate} prompt={buildReviewPrompt(client.display_name, monthLabel, client.review_profile)} />
             </div>
           </div>
+
+          <ProfileCard clientId={client.id} initial={client.review_profile ?? ""} />
 
           {!locked && <AddTaskInline scope={{ kind: "close", closeId: close.id, clientId: client.id }} people={(staffList ?? []).map((s) => ({ id: s.id, name: s.full_name }))} />}
 

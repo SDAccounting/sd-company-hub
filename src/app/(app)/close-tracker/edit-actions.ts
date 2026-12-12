@@ -8,6 +8,17 @@ import { loadCategories } from "@/lib/close-categories";
 import { itemsForTask, makeDueFor, type TaskRow } from "@/lib/close-build";
 import { type DueBasis, type Frequency, type TaskRole } from "@/lib/close-schedule";
 
+/** Save a client's month-end review profile (shown on the close page and sent to Claude with the review). */
+export async function saveReviewProfile(clientId: string, text: string): Promise<{ error?: string }> {
+  const supabase = await createClient();
+  const value = text.trim();
+  const { data, error } = await supabase.from("clients").update({ review_profile: value === "" ? null : value }).eq("id", clientId).select("id");
+  if (error) return { error: error.message };
+  if (!data || data.length === 0) return { error: "You don't have permission to edit this client." };
+  revalidatePath(`/close-tracker/${clientId}`);
+  return {};
+}
+
 export type TaskScope =
   | { kind: "template" }
   | { kind: "extra"; clientId: string }

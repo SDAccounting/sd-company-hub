@@ -142,7 +142,6 @@ export default async function EditClientPage({
           <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Engagement</h2>
           <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <TextField name="accounting_software" label="Accounting software" defaultValue={client.accounting_software} />
-            <TextField name="review_skill" label="Month-end review skill name (blank = automatic)" defaultValue={client.review_skill ?? null} />
             {canSeeBilling && (
               <>
                 <TextField name="billing_rate" label="Billing rate (admins only)" defaultValue={billing?.billing_rate ?? null} />
