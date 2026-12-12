@@ -199,6 +199,10 @@ export default async function EditClientPage({
               />
               Show in Close Tracker
             </label>
+            <label className="mt-6 flex items-center gap-2 text-sm text-slate-700" title="Turn on once this client's tracker tasks are fully imported. Month-end then ticks itself and the dashboard box is locked.">
+              <input type="checkbox" name="auto_month_end" defaultChecked={client.auto_month_end ?? false} className="h-4 w-4 rounded border-slate-300 accent-slate-900" />
+              Month-end ticks automatically (tracker fully imported)
+            </label>
           </div>
         </section>
 

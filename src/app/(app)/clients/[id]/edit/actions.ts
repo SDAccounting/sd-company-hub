@@ -46,6 +46,7 @@ export async function updateClient(clientId: string, formData: FormData) {
 
   update.service_level = String(formData.get("service_level") ?? "monthly") === "year_end_only" ? "year_end_only" : "monthly";
   update.in_close_tracker = formData.get("in_close_tracker") === "on";
+  update.auto_month_end = formData.get("auto_month_end") === "on";
 
   const { data: staffRows } = await supabase.from("staff").select("id, full_name").eq("active", true);
   const nameOf = (id: string) => staffRows?.find((s) => s.id === id)?.full_name ?? null;

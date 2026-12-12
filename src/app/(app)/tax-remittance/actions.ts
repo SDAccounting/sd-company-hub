@@ -256,8 +256,8 @@ export async function updateMonthEnd(
   if (!client) return { error: "Client not found." };
   const closed = !!existing?.filed_date;
   if (action.kind === "complete") {
-    const { data: flags } = await supabase.from("clients").select("in_close_tracker").eq("id", clientId).maybeSingle<{ in_close_tracker: boolean | null }>();
-    if (flags?.in_close_tracker) return { error: "This client's month-end ticks automatically once the Close Tracker tasks are done." };
+    const { data: flags } = await supabase.from("clients").select("auto_month_end").eq("id", clientId).maybeSingle<{ auto_month_end: boolean | null }>();
+    if (flags?.auto_month_end) return { error: "This client's month-end ticks automatically once the Close Tracker tasks are done." };
   }
 
   let patch: { filed_date: string | null; filed_staff_id: string | null };

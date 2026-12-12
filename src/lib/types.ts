@@ -40,6 +40,7 @@ export interface Client {
   accounting_software: string | null;
   qbo_realm_id: string | null;
   review_profile?: string | null;
+  auto_month_end?: boolean | null;
   accountant_firm: string | null;
   accountant_name: string | null;
   accountant_phone: string | null;

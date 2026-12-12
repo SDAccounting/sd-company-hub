@@ -221,9 +221,10 @@ async function autoMonthEnd(supabase: Awaited<ReturnType<typeof createClient>>, 
   if (!staff) return;
   const [{ data: close }, { data: client }] = await Promise.all([
     supabase.from("client_closes").select("month_date").eq("id", closeId).maybeSingle(),
-    supabase.from("clients").select("display_name, month_end_freq, month_end_anchor, month_end_annual_month").eq("id", clientId).maybeSingle(),
+    supabase.from("clients").select("display_name, auto_month_end, month_end_freq, month_end_anchor, month_end_annual_month").eq("id", clientId).maybeSingle(),
   ]);
   if (!close || !client) return;
+  if (!client.auto_month_end) return; // only clients whose tracker has been fully imported tick automatically
   const [year, month] = String(close.month_date).split("-").map(Number);
   const closeMonth = MONTHS[month - 1];
   if (!monthEndApplies({ freq: client.month_end_freq, anchor: client.month_end_anchor, annualMonth: client.month_end_annual_month ?? "" }, closeMonth)) return;
