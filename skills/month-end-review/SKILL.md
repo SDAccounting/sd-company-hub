@@ -134,9 +134,20 @@ Then, exceptions only:
 
 Area is one of: reconciliation, no payee, parent account, coding, tax, recurring, balance sheet, P&L, aging. For each check give the count first. Below the table list the checks you couldn't run and why. No commentary paragraphs and no recap of what passed.
 
-**Always create the downloadable punch-list CSV** so the staff member can open it and work through the issues without asking anyone. Write it to a file named **`Month-End Review - <Client name> - <YYYY-MM>.csv`** and give the user the file (not just a path). One row per punch-list item, in the same order, with these columns exactly:
+**Always create the downloadable punch-list CSV** so the staff member can open it and work through the issues without asking anyone. Write it to a file named **`Month-End Review - <Client name> - <YYYY-MM>.csv`** and give the user the file (not just a path). The columns, in this order, exactly:
 
 `#, Priority, Area, Account, Date, Payee, Amount, Issue, Proposed fix, Needs client (Y/N), QBO id, Status, Notes`
+
+Format rules, so every client's file looks the same:
+- **One row per transaction or per issue. Never group.** Twelve deposits with no payee are twelve rows, not one row listing them. A grouped summary (for example A/R over 60 days) may be one row only when the issue is the account as a whole.
+- Sort by Priority (High, Medium, Low), then by Area, then by Date. Number the rows 1, 2, 3 in that order.
+- **Date** is a single YYYY-MM-DD date, the transaction date (use the month-end date for balance-sheet items). No ranges.
+- **Amount** is a plain number with a minus sign if negative, two decimals, no currency symbol, no commas, no text. Leave it blank if there is no single amount.
+- **QBO id** is one transaction id per row. Leave it blank for items with no transaction.
+- **Payee** is the payee on the transaction, or blank if it has none. Never "25 customers".
+- Priority: **High** blocks the close (reconciliation not done or not tying, money coded wrongly) or is over the profile's threshold; **Medium** needs fixing before the financials go out; **Low** is housekeeping.
+- Issue and Proposed fix are one sentence each. Put anything longer in the chat, not in the CSV.
+- Quote every text field, no blank line at the end of the file.
 
 Status starts as `Open` and Notes starts blank so staff can fill them in. Include reconciliation flags, recurring-payment gaps and sales-tax exceptions as rows too, so the CSV is the whole to-do list. Deliver it as a downloadable file in the chat (attach it with the file-sending tool so the preparer can download it right there). **Do not upload the CSV to SharePoint or save it in the client's folder**; nothing from this review is saved to SharePoint. Plain text only, no credentials. If the client's profile says something different about the file, follow the profile.
 
