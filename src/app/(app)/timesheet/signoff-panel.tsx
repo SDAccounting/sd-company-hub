@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { signOffPeriod } from "./signoff-actions";
+import { signOffWeek } from "./signoff-actions";
 
 export interface SignoffInfo {
   start: string;
@@ -27,7 +27,7 @@ export function SignoffPanel({ info, readOnly, name }: { info: SignoffInfo; read
 
   return (
     <div className={`rounded-xl border p-4 ${signed ? "border-emerald-200 bg-emerald-50" : "border-slate-200 bg-white"}`}>
-      <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Pay period sign-off</h2>
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Weekly sign-off</h2>
       <p className="mt-1 text-sm text-slate-700">
         {period} · <span className="font-semibold">{fmtHours(signed ? (info.signedHours ?? 0) : info.totalHours)} hours</span>
       </p>
@@ -38,7 +38,7 @@ export function SignoffPanel({ info, readOnly, name }: { info: SignoffInfo; read
           admin if something needs correcting.
         </p>
       ) : readOnly ? (
-        <p className="mt-2 text-sm text-slate-500">{name ?? "They"} haven&apos;t signed off on this pay period yet.</p>
+        <p className="mt-2 text-sm text-slate-500">{name ?? "They"} haven&apos;t signed off on this week yet.</p>
       ) : (
         <>
           <label className={`mt-3 flex items-start gap-2 text-sm ${info.canSign ? "text-slate-700" : "text-slate-400"}`}>
@@ -50,11 +50,11 @@ export function SignoffPanel({ info, readOnly, name }: { info: SignoffInfo; read
               className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-slate-900"
             />
             <span>
-              I agree. These are the hours I&apos;ve worked over the last two weeks ({period}), {fmtHours(info.totalHours)} hours in total.
+              I agree. These are the hours I&apos;ve worked this week ({period}), {fmtHours(info.totalHours)} hours in total.
             </span>
           </label>
           {!info.canSign && (
-            <p className="mt-1 text-xs text-slate-400">Sign-off opens on the Thursday of the last week of the pay period.</p>
+            <p className="mt-1 text-xs text-slate-400">Sign-off opens on Monday, once the week is over.</p>
           )}
           {info.canSign && (
             <button
@@ -63,7 +63,7 @@ export function SignoffPanel({ info, readOnly, name }: { info: SignoffInfo; read
                 if (!confirm("Once you sign off, these hours are locked. Continue?")) return;
                 setError(null);
                 startTransition(async () => {
-                  const result = await signOffPeriod(info.start);
+                  const result = await signOffWeek(info.start);
                   if (result.error) setError(result.error);
                   else router.refresh();
                 });

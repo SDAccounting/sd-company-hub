@@ -1,7 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { getStaffAccess } from "@/lib/access";
-import { mondayOf, weekDays, addWeeks, formatWeekLabel, todayISO, payPeriodFor, addDaysISO } from "@/lib/timesheet";
-import { payAnchor } from "@/lib/pay-anchor";
+import { mondayOf, weekDays, addWeeks, formatWeekLabel, todayISO } from "@/lib/timesheet";
 import type { SignoffInfo } from "./signoff-panel";
 import type { Client, TimesheetCategory } from "@/lib/types";
 import { TimesheetGrid } from "./timesheet-grid";
@@ -96,29 +95,27 @@ export default async function TimesheetPage({
     .returns<{ holiday_date: string; name: string }[]>();
   const holidays = Object.fromEntries((holidayRows ?? []).map((h) => [h.holiday_date, h.name]));
 
-  // Biweekly sign-off for the pay period containing the middle of this week.
-  const period = payPeriodFor(days[3].date, await payAnchor(supabase));
-  const [{ data: periodEntries }, { data: signoff }] = await Promise.all([
-    supabase
-      .from("time_entries")
-      .select("hours")
-      .eq("staff_id", targetStaffId)
-      .gte("entry_date", period.start)
-      .lte("entry_date", period.end),
+  // Weekly sign-off for the week on screen (an older two-week sign-off that covers it counts too).
+  const [{ data: weekEntries }, { data: signoffRows }] = await Promise.all([
+    supabase.from("time_entries").select("hours").eq("staff_id", targetStaffId).gte("entry_date", days[0].date).lte("entry_date", days[6].date),
     supabase
       .from("timesheet_signoffs")
-      .select("signed_at, total_hours")
+      .select("signed_at")
       .eq("staff_id", targetStaffId)
-      .eq("period_start", period.start)
-      .maybeSingle<{ signed_at: string; total_hours: number }>(),
+      .lte("period_start", days[6].date)
+      .gte("period_end", days[0].date)
+      .order("signed_at", { ascending: false })
+      .limit(1)
+      .returns<{ signed_at: string }[]>(),
   ]);
+  const weekHours = (weekEntries ?? []).reduce((t, e) => t + Number(e.hours), 0);
   const signoffInfo: SignoffInfo = {
-    start: period.start,
-    end: period.end,
-    totalHours: (periodEntries ?? []).reduce((t, e) => t + Number(e.hours), 0),
-    signedAt: signoff?.signed_at ?? null,
-    signedHours: signoff ? Number(signoff.total_hours) : null,
-    canSign: todayISO() >= addDaysISO(period.end, -3),
+    start: days[0].date,
+    end: days[6].date,
+    totalHours: weekHours,
+    signedAt: signoffRows?.[0]?.signed_at ?? null,
+    signedHours: signoffRows?.[0] ? weekHours : null,
+    canSign: todayISO() > days[6].date,
   };
 
   return (

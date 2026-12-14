@@ -60,7 +60,7 @@ export async function GET(request: Request) {
   }
 
   // 3. Timesheet sign-off reminders (only acts on the Monday after a pay period ends).
-  const timesheets = await sendTimesheetReminders(false).catch((e) => ({ ran: false, reason: e instanceof Error ? e.message : "failed", reminded: [] }));
+  const timesheets = await sendTimesheetReminders().catch((e) => ({ ran: false, reason: e instanceof Error ? e.message : "failed", unsigned: [] }));
 
   return NextResponse.json({ ok: true, torontoHour: hour, scans, briefings, reminders, timesheets });
 }

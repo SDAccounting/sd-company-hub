@@ -5,8 +5,7 @@ import { SettingsNav } from "../settings-nav";
 import { LockForm, LockNextForm } from "./lock-form";
 import { UnlockButton } from "./unlock-button";
 import { ReopenButton } from "./reopen-button";
-import { payAnchor } from "@/lib/pay-anchor";
-import { payPeriodFor, todayISO } from "@/lib/timesheet";
+import { mondayOf, todayISO } from "@/lib/timesheet";
 
 export const dynamic = "force-dynamic";
 
@@ -42,16 +41,17 @@ export default async function TimesheetLocksPage() {
   const suggestedStart = latestEnd ? addDays(latestEnd, 1) : "";
 
   // Who has signed off on the current pay period (and the one before it).
-  const anchor = await payAnchor(supabase);
-  const current = payPeriodFor(todayISO(), anchor);
-  const periods = [current, payPeriodFor(addDays(current.start, -1), anchor)];
+  const thisMonday = mondayOf(new Date(`${todayISO()}T00:00:00Z`));
+  const current = { start: addDays(thisMonday, -7), end: addDays(thisMonday, -1) }; // last week: the one to sign now
+  const periods = [current, { start: addDays(thisMonday, -14), end: addDays(thisMonday, -8) }];
   const [{ data: staffList }, { data: signoffs }] = await Promise.all([
     supabase.from("staff").select("id, full_name").eq("active", true).order("full_name").returns<{ id: string; full_name: string }[]>(),
     supabase
       .from("timesheet_signoffs")
-      .select("id, staff_id, period_start, total_hours, signed_at")
-      .in("period_start", periods.map((p) => p.start))
-      .returns<{ id: string; staff_id: string; period_start: string; total_hours: number; signed_at: string }[]>(),
+      .select("id, staff_id, period_start, period_end, total_hours, signed_at")
+      .lte("period_start", periods[0].end)
+      .gte("period_end", periods[1].start)
+      .returns<{ id: string; staff_id: string; period_start: string; period_end: string; total_hours: number; signed_at: string }[]>(),
   ]);
 
   return (
@@ -69,11 +69,11 @@ export default async function TimesheetLocksPage() {
           <div key={p.start} className="rounded-lg border border-slate-200 bg-white">
             <div className="border-b border-slate-100 px-4 py-2 text-xs text-slate-500">
               {p.start} → {p.end}
-              {p.start === current.start && " (current pay period)"}
+              {p.start === current.start && " (last week, to sign now)"}
             </div>
             <ul className="divide-y divide-slate-100">
               {(staffList ?? []).map((s) => {
-                const so = (signoffs ?? []).find((x) => x.staff_id === s.id && x.period_start === p.start);
+                const so = (signoffs ?? []).find((x) => x.staff_id === s.id && x.period_start <= p.start && x.period_end >= p.end);
                 return (
                   <li key={s.id} className="flex items-center justify-between px-4 py-2 text-sm">
                     <span className="text-slate-900">{s.full_name}</span>
