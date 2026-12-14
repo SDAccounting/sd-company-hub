@@ -6,7 +6,8 @@ const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "https://sd-company-hub.verce
 /** Weekly sign-off starts with the week of this Monday; earlier weeks are never chased. */
 const FIRST_WEEK = "2026-11-30";
 const MAX_WEEKS_BACK = 4;
-const BRAD = "brad@sdaccounting.ca";
+/** Never emailed a sign-off reminder, by Brad's instruction. */
+const NEVER_EMAIL = new Set(["brad@sdaccounting.ca", "bradon@sdaccounting.ca", "julie-anne@sdaccounting.ca"]);
 
 const fmt = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -54,8 +55,7 @@ function emailHtml(first: string, weeks: string[]): string {
 }
 
 /**
- * Every Monday: emails each active staff member whose finished weeks aren't signed off, and sends
- * Brad one summary of who is outstanding. Staff logins outside the firm domain (test accounts) are skipped.
+ * Every Monday: emails each active staff member whose finished weeks aren't signed off, Staff logins outside the firm domain (test accounts) are skipped.
  * `dry` builds the list without sending anything.
  */
 export async function sendTimesheetReminders(opts: { force?: boolean; dry?: boolean } = {}): Promise<TimesheetReminderResult> {
@@ -83,7 +83,7 @@ export async function sendTimesheetReminders(opts: { force?: boolean; dry?: bool
 
   const unsigned: TimesheetReminderResult["unsigned"] = [];
   for (const p of staff ?? []) {
-    if (!p.email.toLowerCase().endsWith("@sdaccounting.ca")) continue;
+    if (!p.email.toLowerCase().endsWith("@sdaccounting.ca") || NEVER_EMAIL.has(p.email.toLowerCase())) continue;
     const missing = weeks.filter((w) => !covered(p.id, w));
     if (missing.length === 0) continue;
     const row: TimesheetReminderResult["unsigned"][number] = { name: p.full_name, email: p.email, weeks: missing };
@@ -99,17 +99,5 @@ export async function sendTimesheetReminders(opts: { force?: boolean; dry?: bool
     unsigned.push(row);
   }
 
-  if (!opts.dry) {
-    const lines = unsigned.length
-      ? unsigned.map((u) => `<li style="margin:0 0 4px"><strong>${u.name}</strong>: ${u.weeks.map(weekLabel).join("; ")}</li>`).join("")
-      : "";
-    await sendResend({
-      to: BRAD,
-      subject: unsigned.length ? `Timesheets not signed off: ${unsigned.length} ${unsigned.length === 1 ? "person" : "people"}` : "Timesheets: everyone has signed off",
-      html: `<div style="font-family:system-ui,-apple-system,sans-serif;font-size:14px;color:#1A2332;line-height:1.6">${
-        unsigned.length ? `<p>These people haven't signed off and were sent a reminder:</p><ul style="padding-left:20px">${lines}</ul>` : "<p>Everyone has signed off their finished weeks.</p>"
-      }<p><a href="${APP_URL}/settings/timesheet-locks">Open sign-offs</a></p></div>`,
-    });
-  }
   return { ran: true, weeks, unsigned };
 }
