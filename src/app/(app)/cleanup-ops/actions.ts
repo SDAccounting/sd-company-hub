@@ -92,6 +92,33 @@ export async function deleteWorkLogEntry(entryId: string, engagementId: string):
   return {};
 }
 
+export async function updateWorkLogNote(
+  entryId: string,
+  engagementId: string,
+  note: string,
+): Promise<{ error?: string }> {
+  await requireCleanupAccess();
+  const supabase = await createClient();
+  // RLS limits this to the owner or an admin; the timesheet lock trigger blocks it once the week is signed off.
+  const { data, error } = await supabase
+    .from("time_entries")
+    .update({ note: note.trim() || null })
+    .eq("id", entryId)
+    .select("id");
+  if (error) {
+    return {
+      error: /lock|sign/i.test(error.message)
+        ? "This week has been signed off, so the note is locked. Ask Brad to reopen it."
+        : error.message,
+    };
+  }
+  if (!data || data.length === 0) return { error: "You can only edit your own notes." };
+  revalidateEngagement(engagementId);
+  revalidatePath("/cleanup-ops/hours");
+  revalidatePath("/timesheet");
+  return {};
+}
+
 export async function setEngagementStatus(engagementId: string, status: EngagementStatus) {
   await requireCleanupAccess();
   const supabase = await createClient();

@@ -14,6 +14,7 @@ import { BillingPanel } from "./billing-panel";
 import { loadFinanceContext } from "@/lib/cleanup-finance-data";
 import { money2, type BillingRow, type ExtraFeeRow } from "@/lib/cleanup-finance";
 import { DeleteEntryButton } from "./delete-entry-button";
+import { EditNote } from "./edit-note";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,7 @@ interface HoursRow {
   entry_date: string;
   hours: number;
   note: string | null;
+  staff_id: string;
   staff: { full_name: string } | null;
 }
 
@@ -95,7 +97,7 @@ export default async function EngagementPage({
       supabase.from("staff").select("id, full_name, active").order("full_name"),
       supabase
         .from("time_entries")
-        .select("id, entry_date, hours, note, staff(full_name)")
+        .select("id, entry_date, hours, note, staff_id, staff(full_name)")
         .eq("engagement_id", id)
         .gt("hours", 0)
         .order("entry_date", { ascending: false })
@@ -116,6 +118,8 @@ export default async function EngagementPage({
   const totalHours = entries.reduce((sum, h) => sum + Number(h.hours), 0);
   const visibleEntries = showAllLog ? entries : entries.slice(0, LOG_PREVIEW);
   const seesAllHours = access.staff.role === "admin" || access.staff.role === "manager";
+  const isAdminViewer = access.staff.role === "admin";
+  const viewerId = access.staff.id;
 
   // Phases in numeric order ("1. Intake", "2. Opening Balances", ...); any
   // without a leading number keep the order their first step appears.
@@ -245,7 +249,9 @@ export default async function EngagementPage({
               <span className="w-24 shrink-0 text-xs text-slate-400">{formatDay(h.entry_date)}</span>
               <span className="w-14 shrink-0 font-mono text-xs text-slate-700">{Number(h.hours).toFixed(2)} h</span>
               <span className="w-20 shrink-0 text-xs text-slate-500">{h.staff?.full_name?.split(" ")[0]}</span>
-              <span className="flex-1 whitespace-pre-wrap text-slate-600">{h.note}</span>
+              <span className="flex flex-1 text-slate-600">
+                <EditNote entryId={h.id} engagementId={engagement.id} note={h.note} canEdit={isAdminViewer || h.staff_id === viewerId} />
+              </span>
               <DeleteEntryButton entryId={h.id} engagementId={engagement.id} />
             </li>
           ))}

@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { CleanupNav } from "../cleanup-nav";
 import { HoursEntryForm } from "./hours-entry-form";
 import { DeleteEntryButton } from "../[id]/delete-entry-button";
+import { EditNote } from "../[id]/edit-note";
 
 export const dynamic = "force-dynamic";
 
@@ -272,7 +273,16 @@ export default async function CleanupHoursPage({
                     <td className="px-3 py-2 text-xs">{label(e.engagement_id)}</td>
                     {isAdmin && <td className="px-3 py-2 text-xs">{e.staff?.full_name ?? "—"}</td>}
                     <td className="px-3 py-2 text-right font-mono">{Number(e.hours).toFixed(2)}</td>
-                    <td className="max-w-64 px-3 py-2 text-xs text-slate-600">{e.note ?? "—"}</td>
+                    <td className="max-w-64 px-3 py-2 text-xs text-slate-600">
+                      <span className="flex">
+                        <EditNote
+                          entryId={e.id}
+                          engagementId={e.engagement_id}
+                          note={e.note}
+                          canEdit={isAdmin || e.staff_id === access.staff!.id}
+                        />
+                      </span>
+                    </td>
                     <td className="px-3 py-2 text-right">
                       {(isAdmin || e.staff_id === access.staff!.id) && (
                         <DeleteEntryButton entryId={e.id} engagementId={e.engagement_id} />
