@@ -4,6 +4,7 @@ import { scanInbox } from "@/lib/docket-inbox";
 import { scanForFiling } from "@/lib/docket-filing";
 import { buildReminders, sendResend } from "@/lib/remit-reminders";
 import { sendTriageBriefing } from "@/lib/docket-briefing";
+import { sendTimesheetReminders } from "@/lib/timesheet-reminders";
 
 // The weekday morning job: everyone's Docket inbox check, then the remittance
 // reminder emails. Vercel only schedules in UTC, so vercel.json runs this at
@@ -58,5 +59,8 @@ export async function GET(request: Request) {
     reminders.push({ to: "(all)", items: 0, sent: false, error: e instanceof Error ? e.message : "Couldn't build the reminders." });
   }
 
-  return NextResponse.json({ ok: true, torontoHour: hour, scans, briefings, reminders });
+  // 3. Timesheet sign-off reminders (only acts on the Monday after a pay period ends).
+  const timesheets = await sendTimesheetReminders(false).catch((e) => ({ ran: false, reason: e instanceof Error ? e.message : "failed", reminded: [] }));
+
+  return NextResponse.json({ ok: true, torontoHour: hour, scans, briefings, reminders, timesheets });
 }

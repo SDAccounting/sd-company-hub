@@ -93,6 +93,7 @@ export function TimesheetGrid({
   locks,
   engagementLabels,
   viewingName,
+  editingStaffId,
   staffOptions,
   selectedStaffId,
   holidays,
@@ -113,10 +114,13 @@ export function TimesheetGrid({
   locks: { start: string; end: string }[];
   engagementLabels: Record<string, string>;
   viewingName: string | null;
+  /** Set when an admin is editing someone else's timesheet. */
+  editingStaffId: string | null;
   staffOptions: { id: string; name: string; active: boolean }[] | null;
   selectedStaffId: string;
 }) {
-  const readOnly = viewingName !== null;
+  const readOnly = viewingName !== null && editingStaffId === null;
+  const forStaffId = editingStaffId;
   const [, startTransition] = useTransition();
   const clientNames = useMemo(() => new Map(clients.map((c) => [c.id, c.name])), [clients]);
   const categoryNames = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
@@ -212,6 +216,7 @@ export function TimesheetGrid({
           entryDate: quickDate,
           hours: totalHours,
           note: mergedNote,
+          forStaffId,
         }),
       () => {
         setRows((prev) =>
@@ -257,6 +262,7 @@ export function TimesheetGrid({
           engagementId: row.engagementId,
           entryDate: days[dayIndex].date,
           hours,
+          forStaffId,
         }),
       () =>
         setRows((prev) =>
@@ -287,6 +293,7 @@ export function TimesheetGrid({
           engagementId: row.engagementId,
           entryDate: days[dayIndex].date,
           note: next,
+          forStaffId,
         }),
       () =>
         setRows((prev) =>
@@ -301,7 +308,7 @@ export function TimesheetGrid({
     }
     setRows((prev) => prev.filter((r) => r.key !== row.key));
     persist(
-      () => deleteRow(row.clientId, row.categoryId, row.engagementId, monday),
+      () => deleteRow(row.clientId, row.categoryId, row.engagementId, monday, forStaffId),
       () => setRows((prev) => sortRows([...prev, row])),
     );
   }
@@ -321,12 +328,14 @@ export function TimesheetGrid({
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-lg font-semibold text-slate-900">
-            {readOnly ? `${viewingName}'s Timesheet` : "My Timesheet"}
+            {viewingName ? `${viewingName}'s Timesheet` : "My Timesheet"}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             {readOnly
               ? "View only. Switch back to \"My timesheet\" to enter your own hours."
-              : "Only you (and admins) can see your hours. Entries save as you type."}
+              : editingStaffId
+                ? `You're editing ${viewingName}'s hours as an admin. Entries save as you type.`
+                : "Only you (and admins) can see your hours. Entries save as you type."}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -575,7 +584,7 @@ export function TimesheetGrid({
         </table>
       </div>
 
-      <SignoffPanel info={signoff} readOnly={readOnly} name={viewingName} />
+      <SignoffPanel info={signoff} readOnly={viewingName !== null} name={viewingName} />
     </div>
   );
 }

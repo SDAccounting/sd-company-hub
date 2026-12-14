@@ -16,6 +16,12 @@ function matchRow(
   return engagementId === null ? q.is("engagement_id", null) : q.eq("engagement_id", engagementId);
 }
 
+/** Whose timesheet to change: your own, or (admins only) the person named. Null = not allowed. */
+function targetStaff(me: { id: string; role: string }, forStaffId?: string | null): string | null {
+  if (!forStaffId || forStaffId === me.id) return me.id;
+  return me.role === "admin" ? forStaffId : null;
+}
+
 function revalidateAround(clientId: string | null, engagementId: string | null) {
   revalidatePath("/timesheet");
   if (clientId) revalidatePath(`/clients/${clientId}`);
@@ -36,9 +42,13 @@ export async function logTime(input: {
   entryDate: string;
   hours?: number;
   note?: string | null;
+  /** Admins only: edit this person's timesheet instead of your own. */
+  forStaffId?: string | null;
 }): Promise<{ error?: string }> {
   const access = await getStaffAccess();
   if (!access.staff) throw new Error("Not signed in");
+  const targetId = targetStaff(access.staff, input.forStaffId);
+  if (!targetId) return { error: "Only admins can edit someone else's timesheet." };
   const supabase = await createClient();
   const engagementId = input.engagementId ?? null;
 
@@ -52,7 +62,7 @@ export async function logTime(input: {
   }
 
   const existingResult = await matchRow(
-    supabase.from("time_entries").select("id").eq("staff_id", access.staff.id).eq("entry_date", input.entryDate),
+    supabase.from("time_entries").select("id").eq("staff_id", targetId).eq("entry_date", input.entryDate),
     input.clientId,
     input.categoryId,
     engagementId,
@@ -69,7 +79,7 @@ export async function logTime(input: {
     }
   } else {
     ({ error } = await supabase.from("time_entries").insert({
-      staff_id: access.staff.id,
+      staff_id: targetId,
       client_id: input.clientId,
       category_id: input.categoryId,
       engagement_id: engagementId,
@@ -90,9 +100,12 @@ export async function deleteRow(
   categoryId: string | null,
   engagementId: string | null,
   mondayISO: string,
+  forStaffId?: string | null,
 ): Promise<{ error?: string }> {
   const access = await getStaffAccess();
   if (!access.staff) throw new Error("Not signed in");
+  const targetId = targetStaff(access.staff, forStaffId);
+  if (!targetId) return { error: "Only admins can edit someone else's timesheet." };
   const supabase = await createClient();
 
   const weekEnd = new Date(mondayISO);
@@ -102,7 +115,7 @@ export async function deleteRow(
     supabase
       .from("time_entries")
       .delete()
-      .eq("staff_id", access.staff.id)
+      .eq("staff_id", targetId)
       .gte("entry_date", mondayISO)
       .lte("entry_date", weekEnd.toISOString().slice(0, 10)),
     clientId,

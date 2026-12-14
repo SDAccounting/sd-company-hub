@@ -134,6 +134,7 @@ export default async function TimesheetPage({
       weekLabel={formatWeekLabel(monday)}
       days={days}
       viewingName={viewed?.full_name ?? null}
+      editingStaffId={viewed && access.staff.role === "admin" ? viewed.id : null}
       staffOptions={
         canViewOthers
           ? (staffList ?? [])
