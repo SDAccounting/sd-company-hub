@@ -45,8 +45,8 @@ const INTERNAL = new Set(["S&D", "S&D:Vacation", "S&D -Statuatory Holiday", "S&D
 
 // Excel client name -> Hub display_name
 const CLIENT = {
-  "VIDPro": "VidPro", "Harb Family Plumbing": "Harb Plumbing", "Haber & Assoc.": "Catherine Haber",
-  "Nutri-Lawn": "NutriLawn", "Still Dynamics - Oakville": "Still Dynamics Classical Osteopathy",
+  "VIDPro": "VidPro", "Harb Family Plumbing": "Harb Plumbing", 
+  "Nutri-Lawn": "NutriLawn", 
   "Foundation for Medical": "Foundations for Medical Practice & Education",
   "Leather & Sewing Supply": "Leather & Sewing Supply Depot Ltd.", "Contra": "Contra Agency",
   "Beyond Pottery Inc.": "Beyond Pottery", "JDS HVAC Solutions Inc.": "JDS HVAC",
