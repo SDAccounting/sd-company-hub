@@ -7,7 +7,7 @@ export type ClientStatus = "lead" | "active" | "inactive" | "archived";
 
 export interface Staff {
   id: string;
-  auth_user_id: string;
+  auth_user_id: string | null; // null for past employees (no login)
   full_name: string;
   email: string;
   role: StaffRole;
