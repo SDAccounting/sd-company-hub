@@ -4,11 +4,12 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStaffAccess } from "@/lib/access";
-import { accessTokenFor, clientFolderId, createSubfolder, forwardMail, graphJson, inboxFolderId, listFolders, messageFolder, moveMail, searchMail, type MailItem, type OutlookFolder } from "@/lib/microsoft";
+import { accessTokenFor, clientFolderId, createSubfolder, forwardMail, graphJson, listFolders, moveMail, searchMail, type MailItem, type OutlookFolder } from "@/lib/microsoft";
 import { closeMonthDate, formatMonthLabel } from "@/lib/close-tracker";
 import { scanForFiling } from "@/lib/docket-filing";
 import { isInternalSender, learnSender, loadClientIndex, suggestClient } from "@/lib/email-client-match";
 import { scanInbox } from "@/lib/docket-inbox";
+import { syncFiledMail, syncTotal } from "@/lib/docket-sync";
 import type { Bucket } from "./actions";
 
 const BUCKETS: Bucket[] = ["today", "week", "future"];
@@ -534,36 +535,22 @@ export async function fileMany(items: { suggestionId: string; target: FileTarget
 }
 
 /**
- * Clears every waiting card whose email is no longer in the Inbox (filed here, filed by hand in Outlook, filed by
- * triage, or deleted), so only what still needs a decision is left. Moves and deletes nothing.
+ * Clears everything whose email is no longer in the Inbox (filed here, filed by hand in Outlook, filed by
+ * triage, or deleted): cards, the filing list and the "waiting on you" list. Moves and deletes nothing.
  */
 async function pruneGoneCards(staffId: string): Promise<{ cleared: number; error?: string }> {
-  const supabase = await createClient();
-  const { data: viaDocket, error } = await supabase.from("docket_suggestions").update({ status: "dismissed" }).eq("staff_id", staffId).eq("status", "pending").not("filed_at", "is", null).select("id");
-  if (error) return { cleared: 0, error: error.message };
-  let cleared = viaDocket?.length ?? 0;
-  try {
-    const token = await accessTokenFor(staffId);
-    const inbox = await inboxFolderId(token);
-    const { data: pending } = await supabase.from("docket_suggestions").select("id, msg_key").eq("staff_id", staffId).eq("status", "pending").limit(200);
-    const rows = (pending ?? []) as { id: string; msg_key: string }[];
-    const gone: string[] = [];
-    for (let k = 0; k < rows.length; k += 10) {
-      await Promise.all(
-        rows.slice(k, k + 10).map(async (r) => {
-          const where = await messageFolder(token, r.msg_key).catch(() => null);
-          if (where === "gone" || (where && inbox && where !== inbox)) gone.push(r.id);
-        }),
-      );
-    }
-    if (gone.length > 0) {
-      const { error: e2 } = await supabase.from("docket_suggestions").update({ status: "dismissed" }).eq("staff_id", staffId).in("id", gone);
-      if (!e2) cleared += gone.length;
-    }
-  } catch (e) {
-    if (e instanceof Error && e.message === "NEEDS_RECONNECT") return { cleared, error: RECONNECT_FILE };
-  }
-  return { cleared };
+  const r = await syncFiledMail(staffId);
+  if (r.error === "NEEDS_RECONNECT") return { cleared: syncTotal(r), error: RECONNECT_FILE };
+  return { cleared: syncTotal(r), error: r.ok ? undefined : r.error };
+}
+
+/** Runs quietly when the Docket opens, so what you filed in Outlook yourself is already cleared. */
+export async function syncFromOutlook(): Promise<{ cleared: number }> {
+  const staff = await me();
+  if (!staff) return { cleared: 0 };
+  const r = await syncFiledMail(staff.id);
+  if (syncTotal(r) > 0) revalidatePath("/docket");
+  return { cleared: syncTotal(r) };
 }
 
 /** The Refresh button. */
@@ -573,5 +560,5 @@ export async function clearFiledSuggestions(): Promise<{ message?: string; error
   const r = await pruneGoneCards(staff.id);
   if (r.error) return { error: r.error };
   revalidatePath("/docket");
-  return { message: r.cleared === 0 ? "Nothing to clear: everything here is still in your Inbox." : `Cleared ${r.cleared} email${r.cleared === 1 ? "" : "s"} that are no longer in your Inbox.` };
+  return { message: r.cleared === 0 ? "Nothing to clear: everything here is still in your Inbox." : `Cleared ${r.cleared} email${r.cleared === 1 ? "" : "s"} you already filed or deleted in Outlook.` };
 }

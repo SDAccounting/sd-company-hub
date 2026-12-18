@@ -428,6 +428,28 @@ export async function messageFolder(token: string, messageId: string): Promise<s
 }
 
 /**
+ * Where each of many messages sits, 20 to a request (Graph $batch). Same answers as messageFolder: a folder id,
+ * "gone" (deleted, or moved, which gives the message a new id), or null when Outlook couldn't say.
+ */
+export async function messageFolders(token: string, ids: string[]): Promise<Map<string, string | "gone" | null>> {
+  const out = new Map<string, string | "gone" | null>();
+  const unique = [...new Set(ids)];
+  for (let k = 0; k < unique.length; k += 20) {
+    const chunk = unique.slice(k, k + 20);
+    const r = await graphJson<{ responses?: { id: string; status: number; body?: { parentFolderId?: string } }[] }>(token, "POST", "/$batch", {
+      requests: chunk.map((id, i) => ({ id: String(i), method: "GET", url: `/me/messages/${encodeURIComponent(id)}?$select=parentFolderId` })),
+    });
+    if (r.status === 401 || r.status === 403) throw new Error("NEEDS_RECONNECT");
+    for (const res of r.json?.responses ?? []) {
+      const id = chunk[Number(res.id)];
+      if (!id) continue;
+      out.set(id, res.status === 404 ? "gone" : res.status === 200 ? res.body?.parentFolderId ?? null : null);
+    }
+  }
+  return out;
+}
+
+/**
  * The text of one message (plain text, quoted earlier replies cut off), up to `max` characters.
  * Returns "" if it can't be read.
  */

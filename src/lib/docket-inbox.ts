@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { accessTokenFor, getMail, inboxPage, inboxSince, sentSince, type MailItem } from "@/lib/microsoft";
 import { suggestFolders, type Sug } from "@/lib/docket-filing";
+import { syncFiledMail } from "@/lib/docket-sync";
 import { isHubNotice } from "@/lib/email-client-match";
 import { fileSentItems } from "@/lib/docket-triage-file";
 import { applyTriage, classifyEmails, loadRoster, loadTriageSettings, triageSeen, type Decision, type Label } from "@/lib/docket-triage";
@@ -82,6 +83,8 @@ export async function scanInbox(staffId: string, force = false, opts?: { backlog
     if (!since || now - since > MAX_LOOKBACK_MS) since = now - MAX_LOOKBACK_MS;
 
     const token = await accessTokenFor(staffId);
+    // Anything you filed or deleted yourself in Outlook no longer needs a decision here.
+    if (!backlog) await syncFiledMail(staffId).catch(() => null);
     if (!backlog) await refreshPending(token, staffId).catch(() => null);
     // Backlog mode reads the whole Inbox (newest first), not just the last few days.
     const emails = backlog ? await inboxPage(token, null, 500) : await inboxSince(token, new Date(since).toISOString());

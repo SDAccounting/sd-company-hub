@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { acceptSuggestion, addFromSearch, dismissSuggestion, disconnectOutlook, emailBody, attachEmailToTask, clearFiledSuggestions, fileAllSuggested, fileEmail, fileMany, forwardFromSearch, listCloseTasks, forwardSuggestion, listMyFolders, scanFiling, scanNow, searchInbox, setAutoFile, skipQueued, type CloseTaskOption, type FileTarget, type FolderGuess } from "./inbox-actions";
+import { acceptSuggestion, addFromSearch, dismissSuggestion, disconnectOutlook, emailBody, attachEmailToTask, clearFiledSuggestions, fileAllSuggested, fileEmail, fileMany, forwardFromSearch, listCloseTasks, forwardSuggestion, listMyFolders, scanFiling, scanNow, searchInbox, setAutoFile, skipQueued, syncFromOutlook, type CloseTaskOption, type FileTarget, type FolderGuess } from "./inbox-actions";
 import type { MailItem, OutlookFolder } from "@/lib/microsoft";
 import type { Bucket } from "./actions";
 
@@ -118,6 +118,23 @@ export function InboxPanel({
       }
       router.refresh();
     });
+
+  // Opening the Docket quietly clears whatever you filed or deleted yourself in Outlook (at most every 3 minutes).
+  const connected = !!connection;
+  useEffect(() => {
+    if (!configured || !connected) return;
+    const last = Number(sessionStorage.getItem("docketSyncAt") ?? 0);
+    if (Date.now() - last < 180000) return;
+    sessionStorage.setItem("docketSyncAt", String(Date.now()));
+    syncFromOutlook()
+      .then((r) => {
+        if (r.cleared > 0) {
+          setMessage(`Cleared ${r.cleared} email${r.cleared === 1 ? "" : "s"} you already filed or deleted in Outlook.`);
+          router.refresh();
+        }
+      })
+      .catch(() => null);
+  }, [configured, connected, router]);
 
   if (!configured) {
     return (
