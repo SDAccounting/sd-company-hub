@@ -59,7 +59,7 @@ export type CellStatus = "complete" | "partial" | "outstanding";
 
 export const NIL_TYPES = ["etd"];
 
-// ETD and ETD 25th are always "we file"; for year-end the stage names change.
+// ETD (15th, 10th, 25th) are always "we file"; for year-end the stage names change.
 export function stagesFor(type: RemitType, setup: TypeSetup, cell: CellData) {
   const isYE = type.key === "ye";
   const isNil = cell.nil;
@@ -116,11 +116,12 @@ export function yeStateMonth(
   return hasStarted ? yeMonth : null; // beyond six months only if work has begun
 }
 
-export const TYPE_ORDER = ["etd", "etd_b", "hst", "hst_inst", "pst", "wsib", "eht", "qpp", "corp", "ye", "t4", "t4a", "t5", "t5018"];
+export const TYPE_ORDER = ["etd", "etd_10", "etd_b", "hst", "hst_inst", "pst", "wsib", "eht", "qpp", "corp", "ye", "t4", "t4a", "t5", "t5018"];
 export const TYPE_BY_KEY = new Map(REMIT_TYPES.map((t) => [t.key, t]));
 
 export function dueLabel(key: string): string {
   if (key === "etd") return "Due the 15th";
+  if (key === "etd_10") return "Due the 10th";
   if (key === "etd_b") return "Due the 25th";
   return "";
 }

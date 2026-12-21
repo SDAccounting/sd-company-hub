@@ -7,11 +7,11 @@ const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "https://sd-company-hub.verce
 const CC_EMAIL = "brad@sdaccounting.ca";
 const FROM = "SD Accounting <brad@sdaccounting.ca>";
 
-const RF = ["etd", "etd_b", "hst", "hst_inst", "pst", "wsib", "eht", "qpp", "corp"];
+const RF = ["etd", "etd_10", "etd_b", "hst", "hst_inst", "pst", "wsib", "eht", "qpp", "corp"];
 const JANUARY = ["t4", "t4a", "t5", "t5018"];
-const TYPE_ORDER = ["etd", "etd_b", "hst", "hst_inst", "pst", "wsib", "eht", "qpp", "corp", "ye_not_sent", "ye_sent_not_filed", "t4", "t4a", "t5", "t5018"];
+const TYPE_ORDER = ["etd", "etd_10", "etd_b", "hst", "hst_inst", "pst", "wsib", "eht", "qpp", "corp", "ye_not_sent", "ye_sent_not_filed", "t4", "t4a", "t5", "t5018"];
 const LBL: Record<string, string> = {
-  hst: "HST", hst_inst: "HST Installments", pst: "PST / QST", wsib: "WSIB", etd: "ETD (15th)", etd_b: "ETD (25th)",
+  hst: "HST", hst_inst: "HST Installments", pst: "PST / QST", wsib: "WSIB", etd: "ETD (15th)", etd_10: "ETD (10th)", etd_b: "ETD (25th)",
   eht: "EHT", qpp: "QPP", corp: "Corp Installments", ye_not_sent: "Year-End — Not Sent",
   ye_sent_not_filed: "Year-End — Sent, Not Filed", t4: "T4", t4a: "T4A", t5: "T5", t5018: "T5018",
 };

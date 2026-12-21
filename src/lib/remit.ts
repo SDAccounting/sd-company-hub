@@ -23,6 +23,7 @@ export const REMIT_TYPES: RemitType[] = [
   { key: "wsib", tax: "wsib", label: "WSIB", kind: "schedule", canPay: true, other: false },
   { key: "etd", tax: "payroll_remittance", label: "Source deductions (ETD, 15th)", kind: "schedule", canPay: true, other: false },
   { key: "ye", tax: "year_end", label: "Year-end", kind: "single", canPay: false, other: false },
+  { key: "etd_10", tax: "etd_10", label: "Source deductions (ETD, 10th)", kind: "schedule", canPay: true, other: true },
   { key: "etd_b", tax: "etd_b", label: "Source deductions (ETD, 25th)", kind: "schedule", canPay: true, other: true },
   { key: "hst_inst", tax: "hst_instalment", label: "HST instalments", kind: "schedule", canPay: true, other: true },
   { key: "pst", tax: "pst", label: "PST / QST", kind: "schedule", canPay: true, other: true },
@@ -34,6 +35,16 @@ export const REMIT_TYPES: RemitType[] = [
   { key: "t5", tax: "t5", label: "T5 (January)", kind: "january", canPay: false, other: true },
   { key: "t5018", tax: "t5018", label: "T5018 (January)", kind: "january", canPay: false, other: true },
 ];
+
+/** Short name for a column header or tile: the label without its bracket, except the three ETD schedules, which need their due day to tell them apart. */
+export const shortLabel = (key: string): string => {
+  const t = REMIT_TYPES.find((x) => x.key === key);
+  if (!t) return key;
+  if (key === "etd") return "ETD 15th";
+  if (key === "etd_10") return "ETD 10th";
+  if (key === "etd_b") return "ETD 25th";
+  return t.label.replace(/ \(.*\)$/, "");
+};
 
 export const REMIT_BY_KEY = new Map(REMIT_TYPES.map((t) => [t.key, t]));
 export const REMIT_BY_TAX = new Map(REMIT_TYPES.map((t) => [t.tax, t]));

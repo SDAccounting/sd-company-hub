@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveRemitSchedule } from "./remit-actions";
-import { MONTHS, PRESETS, REMIT_TYPES, frequencyLabel, sortMonths, type MonthEndSetup, type RemitType, type ScheduleRow } from "@/lib/remit";
+import { MONTHS, PRESETS, REMIT_BY_KEY, REMIT_TYPES, frequencyLabel, sortMonths, type MonthEndSetup, type RemitType, type ScheduleRow } from "@/lib/remit";
 
 interface Props {
   clientId: string;
@@ -218,8 +218,53 @@ export function RemitSchedule(props: Props) {
     );
   };
 
-  const main = REMIT_TYPES.filter((t) => !t.other);
-  const others = REMIT_TYPES.filter((t) => t.other);
+  // Source deductions (ETD) are picked as one choice: once a month (the 15th), or twice a month (the 10th and
+  // the 25th). Twice a month is two separate schedules, so each payment gets its own tick-offs on the tracker.
+  const ETD_KEYS = ["etd", "etd_10", "etd_b"];
+  const etdOn = { etd: rowOf("etd").months.length > 0, etd_10: rowOf("etd_10").months.length > 0, etd_b: rowOf("etd_b").months.length > 0 };
+  const etdMode: "none" | "15" | "10_25" | "25" | "mixed" =
+    !etdOn.etd && !etdOn.etd_10 && !etdOn.etd_b ? "none"
+    : etdOn.etd && !etdOn.etd_10 && !etdOn.etd_b ? "15"
+    : !etdOn.etd && etdOn.etd_10 && etdOn.etd_b ? "10_25"
+    : !etdOn.etd && !etdOn.etd_10 && etdOn.etd_b ? "25"
+    : "mixed";
+  const setEtdMode = (mode: "none" | "15" | "10_25" | "25") => {
+    const wanted = mode === "15" ? ["etd"] : mode === "10_25" ? ["etd_10", "etd_b"] : mode === "25" ? ["etd_b"] : [];
+    // Carry over what is already set up (months, who pays and files, account number) from whichever ETD schedule is on.
+    const from = ETD_KEYS.map((k) => rowOf(k)).find((r) => r.months.length > 0);
+    setRows((prev) =>
+      prev.map((r) => {
+        if (!ETD_KEYS.includes(r.key)) return r;
+        if (!wanted.includes(r.key)) return { ...r, months: [] };
+        if (r.months.length > 0) return r;
+        return { ...r, months: from ? [...from.months] : [...PRESETS.monthly], wePay: from ? from.wePay : r.wePay, weFile: from ? from.weFile : r.weFile, accountNumber: from ? from.accountNumber : r.accountNumber };
+      }),
+    );
+  };
+  const etdChoices = [["none", "None"], ["15", "15th (once a month)"], ["10_25", "10th and 25th (twice a month)"], ["25", "25th only"]] as const;
+  const renderEtd = () => (
+    <div className="rounded-lg border border-slate-200 p-3">
+      <h3 className="text-sm font-semibold text-slate-900">Source deductions (ETD)</h3>
+      <p className="mt-0.5 text-xs text-slate-400">When the client remits payroll deductions. Twice a month is two separate payments, each ticked off on its own on the tracker.</p>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {etdChoices.map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setEtdMode(k)}
+            className={`rounded-md border px-2.5 py-1 text-xs font-medium ${etdMode === k ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 text-slate-600 hover:bg-slate-50"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {etdMode === "mixed" && <p className="mt-2 text-xs text-amber-700">This client has an unusual ETD setup (more than one of the 15th, 10th and 25th). Pick the right option above to tidy it.</p>}
+      <div className="mt-3 space-y-3">{ETD_KEYS.filter((k) => etdOn[k as keyof typeof etdOn]).map((k) => renderSection(REMIT_BY_KEY.get(k)!))}</div>
+    </div>
+  );
+
+  const main = REMIT_TYPES.filter((t) => !t.other && !ETD_KEYS.includes(t.key));
+  const others = REMIT_TYPES.filter((t) => t.other && !ETD_KEYS.includes(t.key));
   const isOn = (t: RemitType) => rowOf(t.key).months.length > 0;
   const toggleOther = (t: RemitType, on: boolean) =>
     patch(t.key, { months: on ? (t.kind === "january" ? ["Jan"] : PRESETS.quarterly) : [] });
@@ -244,6 +289,8 @@ export function RemitSchedule(props: Props) {
           <input value={contactFirst} onChange={(e) => setContactFirst(e.target.value)} className={inputCls} />
         </label>
       </div>
+
+      {renderEtd()}
 
       {main.map((t) => renderSection(t))}
 

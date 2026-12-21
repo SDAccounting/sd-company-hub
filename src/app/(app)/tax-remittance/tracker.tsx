@@ -4,7 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { updateRemitCell, updateMonthEnd, updateFinancialsSent, proofUrl, sendTestReminder, type CellAction } from "./actions";
-import { REMIT_BY_KEY, MONTH_FULL, MONTHS } from "@/lib/remit";
+import { REMIT_BY_KEY, MONTH_FULL, MONTHS, shortLabel } from "@/lib/remit";
 
 const MONTHS_IDX: Record<string, number> = Object.fromEntries(MONTHS.map((m, i) => [m, i]));
 import {
@@ -162,7 +162,7 @@ export function Tracker(props: {
       {view === "month" && (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-            {[...totals.map((t) => ({ label: REMIT_BY_KEY.get(t.key)!.label.replace(/ \(.*\)$/, ""), ...t })), ...(meRows.length > 0 ? [{ label: `${closeMonth} month-end`, key: "me", total: meRows.length, done: meDone }] : []), { label: "Overall", key: "all", ...all }].map((t) => (
+            {[...totals.map((t) => ({ label: shortLabel(t.key), ...t })), ...(meRows.length > 0 ? [{ label: `${closeMonth} month-end`, key: "me", total: meRows.length, done: meDone }] : []), { label: "Overall", key: "all", ...all }].map((t) => (
               <div key={t.key} className={`rounded-xl border bg-white p-3 ${t.key === "all" ? "border-slate-300" : "border-slate-200"}`}>
                 <div className="truncate text-xs uppercase tracking-wide text-slate-400">{t.label}</div>
                 <div className="mt-1 text-lg font-semibold text-slate-900">
@@ -241,7 +241,7 @@ export function Tracker(props: {
                   </th>
                   {columns.map((k) => (
                     <th key={k} className="px-2 py-3 text-center font-medium">
-                      {REMIT_BY_KEY.get(k)!.label.replace(/ \(.*\)$/, "")}
+                      {shortLabel(k)}
                     </th>
                   ))}
                   <th className="px-3 py-3 font-medium">Notes</th>

@@ -37,7 +37,7 @@ export function SettingsTable({ clients, staff }: { clients: SettingsClient[]; s
   const editing = clients.find((c) => c.id === editingId) ?? null;
   const get = (c: SettingsClient, key: string) => c.rows.find((r) => r.key === key)!;
   const otherOn = (c: SettingsClient) =>
-    REMIT_TYPES.filter((t) => t.other && get(c, t.key).months.length > 0).map((t) => t.label.replace(/ \(.*\)$/, ""));
+    REMIT_TYPES.filter((t) => t.other && !["etd_10", "etd_b"].includes(t.key) && get(c, t.key).months.length > 0).map((t) => t.label.replace(/ \(.*\)$/, ""));
 
   return (
     <>
@@ -81,7 +81,18 @@ export function SettingsTable({ clients, staff }: { clients: SettingsClient[]; s
                   <Summary row={get(c, "wsib")} />
                 </td>
                 <td className="px-3 py-2">
-                  <Summary row={get(c, "etd")} />
+                  {(["etd_10", "etd", "etd_b"] as const).some((k) => get(c, k).months.length > 0) ? (
+                    <div className="space-y-1">
+                      {(["etd_10", "etd", "etd_b"] as const).filter((k) => get(c, k).months.length > 0).map((k) => (
+                        <div key={k} className="flex items-start gap-1.5">
+                          <span className="mt-0.5 w-7 shrink-0 text-[10px] font-semibold text-slate-400">{k === "etd_10" ? "10th" : k === "etd" ? "15th" : "25th"}</span>
+                          <Summary row={get(c, k)} />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-xs text-slate-300">—</span>
+                  )}
                 </td>
                 <td className="px-3 py-2 font-mono text-xs">{get(c, "ye").months[0] ?? <span className="text-slate-300">—</span>}</td>
                 <td className="px-3 py-2 text-xs capitalize text-slate-600">{c.monthEnd.freq === "none" ? <span className="text-slate-300">—</span> : c.monthEnd.freq}</td>

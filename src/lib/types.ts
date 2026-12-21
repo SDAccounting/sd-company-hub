@@ -79,6 +79,7 @@ export type TaxType =
   | "corporate_instalment"
   | "qpp"
   | "etd_b"
+  | "etd_10"
   | "pst"
   | "year_end"
   | "t4"
