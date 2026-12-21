@@ -81,7 +81,7 @@ export function Tracker(props: {
   const [showDone, setShowDone] = useState(false);
   const [overrideOn, setOverrideOn] = useState(false);
   const [testMsg, setTestMsg] = useState("");
-  const [meOnly, setMeOnly] = useState(false);
+  const [meFilter, setMeFilter] = useState<"all" | "todo" | "done">("all");
   const [mePick, setMePick] = useState<string | null>(null);
   const [meDate, setMeDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [meError, setMeError] = useState<string | null>(null);
@@ -134,8 +134,8 @@ export function Tracker(props: {
   const visibleRows = rows
     .filter((r) => ownerFilter === "all" || r.ownerId === ownerFilter)
     .filter((r) => typeFilter === "all" || !!r.types[typeFilter])
-    .filter((r) => !meOnly || (r.monthEnd.applies && !r.monthEnd.date))
-    .filter((r) => meOnly || showDone || !rowDone(r));
+    .filter((r) => meFilter === "all" || (r.monthEnd.applies && (meFilter === "done" ? !!r.monthEnd.date : !r.monthEnd.date)))
+    .filter((r) => meFilter !== "all" || showDone || !rowDone(r));
 
   const totals = columns.map((key) => {
     let total = 0;
@@ -197,9 +197,16 @@ export function Tracker(props: {
             <button onClick={() => setShowDone(!showDone)} className={`rounded-md border px-3 py-1.5 text-xs font-medium ${showDone ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 text-slate-600"}`}>
               {showDone ? "Hide completed" : "Show completed"}
             </button>
-            <button onClick={() => setMeOnly(!meOnly)} className={`rounded-md border px-3 py-1.5 text-xs font-medium ${meOnly ? "border-violet-600 bg-violet-600 text-white" : "border-slate-300 text-slate-600"}`}>
-              Month-end only
-            </button>
+            <select
+              value={meFilter}
+              onChange={(e) => setMeFilter(e.target.value as "all" | "todo" | "done")}
+              title={`The ${MONTH_FULL[closeMonth]} month-end close: pick one to see only clients that have it`}
+              className={`rounded-md border px-2 py-1.5 ${meFilter === "all" ? "border-slate-300" : "border-violet-600 bg-violet-50 text-violet-800"}`}
+            >
+              <option value="all">Month-end: all</option>
+              <option value="todo">Month-end: left to do ({meRows.length - meDone})</option>
+              <option value="done">Month-end: complete ({meDone})</option>
+            </select>
             {isAdmin && (
               <button
                 onClick={() => setOverrideOn(!overrideOn)}
