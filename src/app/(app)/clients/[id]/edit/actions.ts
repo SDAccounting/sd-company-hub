@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import type { ClientStatus } from "@/lib/types";
+import { claudeFolderPath } from "@/lib/claude-folder";
 
 const TEXT_FIELDS = [
   "legal_name",
@@ -28,6 +29,7 @@ const TEXT_FIELDS = [
   "payroll_frequency",
   "payroll_platform",
   "sop_url",
+  "claude_folder_url",
   "sop_content",
   "notes",
 ] as const;
@@ -39,6 +41,10 @@ export async function updateClient(clientId: string, formData: FormData) {
   for (const field of TEXT_FIELDS) {
     const value = String(formData.get(field) ?? "").trim();
     update[field] = value === "" ? null : value;
+  }
+
+  if (update.claude_folder_url && !claudeFolderPath(String(update.claude_folder_url))) {
+    throw new Error("Couldn't save client: open the client's Claude folder in SharePoint and paste the link from the address bar (not Copy link).");
   }
 
   update.status = String(formData.get("status") ?? "active") as ClientStatus;

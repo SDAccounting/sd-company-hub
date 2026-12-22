@@ -15,6 +15,7 @@ export interface DocketItem {
   closeId: string;
   clientId: string;
   clientName: string;
+  claudeFolderUrl: string | null;
 }
 
 export function DocketRow({ item }: { item: DocketItem }) {
@@ -56,7 +57,7 @@ export function DocketRow({ item }: { item: DocketItem }) {
             {item.claude_skill && (
               <p>
                 <a
-                  href={claudeSkillLink(item.claude_skill, item.clientName)}
+                  href={claudeSkillLink(item.claude_skill, item.clientName, item.claudeFolderUrl)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="font-medium text-orange-600 hover:text-orange-700"

@@ -58,6 +58,7 @@ export interface Client {
   payroll_frequency: string | null;
   payroll_platform: string | null;
   sop_url: string | null;
+  claude_folder_url?: string | null;
   sop_content: string | null;
   remit_owner_staff_id: string | null;
   remit_contact_first: string | null;

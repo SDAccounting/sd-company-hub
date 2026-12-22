@@ -247,10 +247,19 @@ export default async function ClientDetailPage({
   );
 
   const sopTab = (
-    <Card title="SOP" action={client.sop_url ? (
-      <a href={client.sop_url} target="_blank" rel="noopener noreferrer" className="text-xs text-orange-600 hover:text-orange-700">
-        Open linked document →
-      </a>
+    <Card title="SOP" action={client.sop_url || client.claude_folder_url ? (
+      <span className="flex gap-4 text-xs text-orange-600">
+        {client.claude_folder_url && (
+          <a href={client.claude_folder_url} target="_blank" rel="noopener noreferrer" className="hover:text-orange-700">
+            Open Claude folder →
+          </a>
+        )}
+        {client.sop_url && (
+          <a href={client.sop_url} target="_blank" rel="noopener noreferrer" className="hover:text-orange-700">
+            Open linked document →
+          </a>
+        )}
+      </span>
     ) : undefined}>
       {client.sop_content ? (
         <p className="whitespace-pre-wrap text-sm text-slate-900">{client.sop_content}</p>

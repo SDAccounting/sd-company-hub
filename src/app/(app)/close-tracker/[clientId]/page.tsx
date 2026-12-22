@@ -15,6 +15,8 @@ import { MonthPicker } from "./month-picker";
 import { ReopenButton } from "./reopen-button";
 import { ReviewButton } from "./review-button";
 import { ProfileCard } from "./profile-card";
+import { ClaudeFolderCard } from "./claude-folder-card";
+import { claudeFolderPath } from "@/lib/claude-folder";
 import { getStaffAccess } from "@/lib/access";
 import { MONTHS } from "@/lib/remit";
 import { buildReviewPrompt, readyForReview } from "@/lib/close-flow";
@@ -199,11 +201,15 @@ export default async function ClientClosePage({
                   {" · "}Financials sent: {financialsSentDate ? financialsSentDate : "not yet"}
                 </p>
               </div>
-              <ReviewButton enabled={!!monthEndDate} prompt={buildReviewPrompt(client.display_name, monthLabel, client.review_profile)} />
+              <ReviewButton enabled={!!monthEndDate} prompt={buildReviewPrompt(client.display_name, monthLabel, client.review_profile, client.claude_folder_url)} />
             </div>
           </div>
 
-          <ProfileCard clientId={client.id} initial={client.review_profile ?? ""} />
+          {client.claude_folder_url && claudeFolderPath(client.claude_folder_url) ? (
+            <ClaudeFolderCard url={client.claude_folder_url} />
+          ) : (
+            <ProfileCard clientId={client.id} initial={client.review_profile ?? ""} />
+          )}
 
           {!locked && <AddTaskInline scope={{ kind: "close", closeId: close.id, clientId: client.id }} people={(staffList ?? []).map((s) => ({ id: s.id, name: s.full_name }))} />}
 
@@ -214,6 +220,7 @@ export default async function ClientClosePage({
                 item={item}
                 closeId={close.id}
                 clientId={client.id}
+                claudeFolderUrl={client.claude_folder_url}
                 context={`${client.display_name}, ${monthLabel} close`}
                 assignee={assigneeOf(item)}
                 locked={locked}

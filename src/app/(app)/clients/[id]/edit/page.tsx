@@ -251,6 +251,9 @@ export default async function EditClientPage({
           <div className="mt-3">
             <TextField name="sop_url" label="Linked SOP document (optional)" defaultValue={client.sop_url} />
           </div>
+          <div className="mt-4">
+            <TextField name="claude_folder_url" label="Claude folder in SharePoint (optional: open the folder and paste the address-bar link)" defaultValue={client.claude_folder_url ?? null} />
+          </div>
           <label className="mt-4 block">
             <span className="text-xs uppercase tracking-wide text-slate-400">
               SOP notes (shown on the client page)

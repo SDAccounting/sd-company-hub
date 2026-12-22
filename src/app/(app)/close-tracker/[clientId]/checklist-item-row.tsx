@@ -23,6 +23,7 @@ export function ChecklistItemRow({
   closeId,
   clientId,
   context,
+  claudeFolderUrl,
   assignee,
   emails = [],
   people = [],
@@ -40,6 +41,7 @@ export function ChecklistItemRow({
   closeId: string;
   clientId: string;
   context?: string;
+  claudeFolderUrl?: string | null;
 }) {
   const [pending, startTransition] = useTransition();
   const [editing, setEditing] = useState(false);
@@ -191,7 +193,7 @@ export function ChecklistItemRow({
             {item.claude_skill && (
               <p>
                 <a
-                  href={claudeSkillLink(item.claude_skill, context)}
+                  href={claudeSkillLink(item.claude_skill, context, claudeFolderUrl)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="font-medium text-orange-600 hover:text-orange-700"

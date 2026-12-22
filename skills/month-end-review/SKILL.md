@@ -1,27 +1,57 @@
 ---
 name: month-end-review
-description: S+D's month-end review for one client and one close month, run from the Company Hub close tracker. Combines the monthly review (reconciliations, recurring payments, three-month coding and sales-tax consistency, clearing and liability accounts, P&L movement, aging) with the transaction checks (no payee, lines coded to parent accounts, expense and tax-code inconsistency), proposes fixes, and applies only what the preparer approves. Starts from a base set of checks, then writes a client profile the first time it is run (what to skip, expected recurring payments, tax habits) for the preparer to save in the Company Hub; the Hub sends that profile with every later run. Use when staff say "run the month-end review for [client]", "monthly review for [client]", "is [client] ready to close", "no payees for [client]", "expense inconsistency", "tax inconsistency", or "coded to parent accounts".
+description: S+D's month-end review for one client and one close month, run from the Company Hub close tracker. Reads the client's Claude folder in SharePoint first (profile, vendor list, brain, last punch list) plus the firm rules, then runs the monthly review (reconciliations, recurring payments, three-month coding and sales tax, clearing and liability accounts, P&L movement, aging) and the transaction checks (no payee, parent accounts, expense and tax-code inconsistency). Proposes fixes and folder updates and applies only what the preparer approves. Clients with no Claude folder use the profile saved in the Hub. Use when staff say "run the month-end review for [client]", "monthly review for [client]", "is [client] ready to close", "no payees for [client]", "expense inconsistency", "tax inconsistency", or "coded to parent accounts".
 ---
 
 # Month-end review (QBO, via QuickBooks Labs)
 
 One pass over one client's month that decides whether it can close, finds what needs fixing, and fixes what the preparer approves. It covers everything the old monthly-review and close-transaction-checks skills did, in one run.
 
-Work in this order: profile, connect, reconciliations, transactions, recurring payments, balance sheet, P&L, aging, punch list, fixes, write client profile.
+Work in this order: Claude folder, connect, reconciliations, transactions, recurring payments, balance sheet, P&L, aging, punch list, fixes, update the Claude folder.
 
-## Step 0: The client profile
+**If the request names one check only** (for example "no-payee check"), still do Step 0, then run just that check, propose the fixes, and apply what is approved (Step 9). Do not create a monthly punch list file for a single check. Offer a brain update only if the preparer answered something worth keeping.
 
-The checks below are the **base**. Every client gets their own saved copy of what differs, so a client's known quirks are not flagged again every month.
+## Step 0: Read the client's Claude folder
 
-1. The Company Hub sends the client's saved profile inside the request ("This is the client's saved profile from the Company Hub"). If the request contains one, apply it for the whole run. Do not search SharePoint or look for another skill.
-2. A profile lists checks to skip, accounts to ignore, recurring payments to expect, vendors that never or always carry tax, known exceptions, and thresholds. Say in one line that you are applying the client's profile and its last-updated date. A profile can only switch checks off or tune them; it never lets a hard gate (Step 2 reconciliation) be skipped without the preparer saying so in this run.
-3. **No profile in the request (first run for this client):** run the full base checks, and say it is a first run. At the end (Step 10) write the client profile for the preparer to paste into the Hub.
+The checks below are the **base**. What is different about each client lives in that client's own SharePoint folder, so known quirks are not flagged again every month. Always look for the folder first, even when the request doesn't mention it.
+
+**Where things are** (S&D Accounting SharePoint, main document library):
+
+```
+Clients/<client folder>/Claude/
+  Client Profile.docx     how the books work, accounts, tax habits, what to skip
+  Vendor List.xlsx        usual account and tax per vendor; sheet "Expected every month"
+  Client Brain.docx       open questions, answers, monthly notes
+  Monthly Reviews/        <YYYY-MM> Punch List.xlsx, one per close
+Company/SOP/Month-End Firm Rules/
+  Bookkeeping Rules.docx  firm-wide rules
+  Your Firm.docx          who we are and how we work
+Company/SOP/Clients/      the client's SOP (linked from the profile)
+```
+
+**How to open it.** Use whichever works:
+1. **Microsoft 365 connector.** `read_resource` opens a folder or file by its path:
+   `file:///b!fQ4nmsiwykOkF4QpGM_FpAbyc2uePZlOtNqLzzhzaqMJnjIEaZFDSqe55M0Mo_ko/<path above>`
+   Use the path in the request if the Hub sent one. Otherwise list `Clients` (read every page) and match the client's name; folder names are often the full legal name ("JDS HVAC" is `JDS HVAC Solutions Inc`). If two folders could match, ask. Do not rely on SharePoint search: new folders can be missing from it.
+2. **A connected folder on this computer**, when the S&D Accounting library is synced: the same paths under `S&D Accounting - Documents`.
+
+**Read, in this order:** Bookkeeping Rules, Client Profile, Vendor List (every sheet), Client Brain, then the most recent punch list from **before** the month being reviewed. If this month's punch list already exists, read it too: this is a repeat run, so continue it. Open the SOP only when a question needs it.
+
+**Then say, in two or three lines:** which files were read, which could not be, whether the profile is still marked draft, and how many brain and punch-list items are still open.
+
+**Rules for using it:**
+- Order of authority: what the preparer says in this run, then the Client Profile, then the Vendor List, then the firm's Bookkeeping Rules, then the base checks here. If QuickBooks clearly disagrees with a file, report it as a possible update; don't silently pick one.
+- The profile can switch checks off or tune them. It never lets the reconciliation gate (Step 2) be skipped without the preparer saying so in this run.
+- Do not re-ask anything in the brain's Answered list. Check each open item against QuickBooks and say if it now looks resolved.
+- If the request also contains a saved Hub profile, the Claude folder wins. Ignore the Hub copy.
+
+**No Claude folder:** say so in one line. If the request contains a saved Hub profile, apply it. If there is neither, run the full base checks and say it is a first run. Do not create a Claude folder during a review. **If SharePoint can't be reached at all**, don't treat that as "no folder": say the connection failed and ask the preparer whether to connect Microsoft 365, attach the files, or go ahead without them.
 
 ## Step 1: Connect and pull the reports
 
 Pull directly from QuickBooks Online through the **QuickBooks Labs** connector, working under the S+D accountant firm (1001058987 Ontario Ltd). Do not use the Opzer connector.
 
-1. `company_directory`, match the client by name, then `company_select` the firm's realm to list client books, and use that client's `realm_id` on each call. If the client is not listed, stop and tell Brad. If the books can't be reached at all, ask for the reports to be uploaded (P&L by month, Balance Sheet by month, Transaction Detail by Account, A/R and A/P aging). Never guess.
+1. If the Client Profile gives a QuickBooks company ID, use it as the `realm_id`, and check that the company name returned is the right client. Otherwise `company_directory`, match the client by name, then `company_select` the firm's realm to list client books, and use that client's `realm_id` on each call. If the client is not listed, stop and tell Brad. If the books can't be reached at all, ask for the reports to be uploaded (P&L by month, Balance Sheet by month, Transaction Detail by Account, A/R and A/P aging). Never guess.
 2. `company_get_preferences` once for the reporting basis, fiscal year start and whether sales tax is on. `tax_search` for the tax codes and rates, to know whether the client is HST-registered and which codes exist (HST ON 13%, Exempt, Zero-rated, Out of Scope, a Meals 50% code).
 3. The review month is the close month named by the Hub (statement month). State the month used. "Review month" = M; the two months before it = M-1 and M-2. Everything that compares months uses all three.
 4. Pull, on the company's own basis unless told otherwise:
@@ -59,8 +89,8 @@ From the Transaction List, rows where Name is blank. Leave out types that legiti
 `accounts_search` for accounts that have sub-accounts, then `transactions_search_lines` (`account_id` = the parent, month window). Any line posted directly to a parent is a finding. Skip the parent's own sub-account lines. The fix is a reclass to the right sub-account.
 
 ### Coding consistency (three months)
-- The same vendor or customer posted to different accounts in M, or to a different account than in M-1 and M-2, without an obvious reason. Say which account looks usual and which is the outlier.
-- Transactions in the wrong type of account for this business: personal-looking spending in business expense, asset purchases expensed, loan payments expensed in full.
+- The same vendor or customer posted to different accounts in M, or to a different account than in M-1 and M-2, without an obvious reason. Say which account looks usual and which is the outlier. When there is a Vendor List, its usual account is the starting point: flag anything in M that differs from it, and list vendors in M that are not on it as **new vendors** with a suggested account and tax. Vendors it marks to check are questions, not rules.
+- Transactions in the wrong type of account for this business: personal-looking spending in business expense, asset purchases expensed (the firm's cutoff is **$1,000 before tax**: at or over it, ask whether it is an asset; under it, expense), loan payments expensed in full.
 - Vague or blank payee names on material amounts.
 - Duplicates: same payee, same amount, same or adjacent dates.
 
@@ -73,11 +103,13 @@ From the Transaction List, rows where Name is blank. Leave out types that legiti
 - **Confirm, don't fix**: foreign software (HST only if the vendor is registered and charges it), small Canadian suppliers who may not be registered, contractors of unknown status.
 - **Consistency is the strongest signal.** A vendor that normally carries HST and doesn't in M (or the reverse), or the same vendor or customer with different codes across lines or months, is a finding even when the category is ambiguous.
 
+The Vendor List's usual tax for a vendor beats the general lists above. If the two disagree, mention it once as a possible Vendor List correction.
+
 For each tax exception: date, payee, account, amount, code used, code expected.
 
 ## Step 4: Recurring payments (three months)
 
-Each recurring payment must exist in **each** of M-2, M-1 and M at a consistent amount. A monthly payment missing from any month is the most common miss. Build the list from the data (an account or vendor with activity in two of three months at a roughly stable amount), add anything the client profile says to expect, and always look for: rent, utilities (if none at all, flag "confirm utilities are in rent"), loan and lease payments (check **both** the interest expense and the loan's principal movement on the Balance Sheet), insurance, phone and internet, software subscriptions, equipment leases, payroll and recurring contractor bills, and related-party or shareholder loan interest. Count payments per month per vendor (a vendor that normally bills twice a month and shows once is a finding).
+Each recurring payment must exist in **each** of M-2, M-1 and M at a consistent amount. A monthly payment missing from any month is the most common miss. Build the list from the data (an account or vendor with activity in two of three months at a roughly stable amount), add everything on the Vendor List's **Expected every month** sheet (use its low and high amounts as the range, its days and its paid-from account) or in the profile, and always look for: rent, utilities (if none at all, flag "confirm utilities are in rent"), loan and lease payments (check **both** the interest expense and the loan's principal movement on the Balance Sheet), insurance, phone and internet, software subscriptions, equipment leases, payroll and recurring contractor bills, and related-party or shareholder loan interest. Count payments per month per vendor (a vendor that normally bills twice a month and shows once is a finding).
 
 Classify each month: **Present**, **Missing** (including a gap in M-1), **Doubled**, **Off-amount** (more than 25% and more than $100 from the other months with no reason), or **Date drift** (a month-end payment landing on the 1st, leaving one month empty and the next doubled; say which month is understated). Before calling something Missing, check the GL, the vendor report and uncleared bank items: it may be under another vendor or account, or still pending in the bank feed.
 
@@ -127,6 +159,8 @@ Then, exceptions only:
 | Date | Payee | Account | Amount | Code used | Code expected |
 |---|---|---|---|---|---|
 
+**Still open from before** (clients with a Claude folder): each open brain item and unfinished item from the last punch list, one line each, marked still open or looks resolved, with the evidence. Do not repeat these as new findings.
+
 **Punch list**, highest priority first, numbered, covering everything above:
 
 | # | Area | Account | Amount | Issue | Proposed fix | QBO id |
@@ -134,7 +168,12 @@ Then, exceptions only:
 
 Area is one of: reconciliation, no payee, parent account, coding, tax, recurring, balance sheet, P&L, aging. For each check give the count first. Below the table list the checks you couldn't run and why. No commentary paragraphs and no recap of what passed.
 
-**Always create the downloadable punch-list CSV** so the staff member can open it and work through the issues without asking anyone. Write it to a file named **`Month-End Review - <Client name> - <YYYY-MM>.csv`** and give the user the file (not just a path). The columns, in this order, exactly:
+**Always create the punch-list file** so the staff member can work through the issues without asking anyone. Which file depends on the client:
+
+- **Client has a Claude folder:** an Excel file named **`<YYYY-MM> Punch List.xlsx`** (the close month), one sheet, bold frozen header row, for `Claude/Monthly Reviews`. Give it in the chat, then ask once whether to save it to the folder, and save it on a yes. If that month's file already exists, never overwrite it blindly: keep its Status and Notes, add new rows at the bottom, and mark fixed rows Done. If it can't be saved from here, tell the preparer which folder to put it in. There is no CSV as well, so there is only one list to work from.
+- **No Claude folder:** a CSV named **`Month-End Review - <Client name> - <YYYY-MM>.csv`**, given as a download in the chat only. Do not save it to SharePoint.
+
+Give the user the file itself, not just a path. The columns, in this order, exactly:
 
 `#, Priority, Area, Account, Date, Payee, Amount, Issue, Proposed fix, Needs client (Y/N), QBO id, Status, Notes`
 
@@ -146,10 +185,10 @@ Format rules, so every client's file looks the same:
 - **QBO id** is one transaction id per row. Leave it blank for items with no transaction.
 - **Payee** is the payee on the transaction, or blank if it has none. Never "25 customers".
 - Priority: **High** blocks the close (reconciliation not done or not tying, money coded wrongly) or is over the profile's threshold; **Medium** needs fixing before the financials go out; **Low** is housekeeping.
-- Issue and Proposed fix are one sentence each. Put anything longer in the chat, not in the CSV.
-- Quote every text field, no blank line at the end of the file.
+- Issue and Proposed fix are one sentence each. Put anything longer in the chat, not in the file.
+- In a CSV, quote every text field, with no blank line at the end of the file.
 
-Status starts as `Open` and Notes starts blank so staff can fill them in. Include reconciliation flags, recurring-payment gaps and sales-tax exceptions as rows too, so the CSV is the whole to-do list. Deliver it as a downloadable file in the chat (attach it with the file-sending tool so the preparer can download it right there). **Do not upload the CSV to SharePoint or save it in the client's folder**; nothing from this review is saved to SharePoint. Plain text only, no credentials. If the client's profile says something different about the file, follow the profile.
+Status starts as `Open` and Notes starts blank so staff can fill them in. Include reconciliation flags, recurring-payment gaps and sales-tax exceptions as rows too, so the file is the whole to-do list. Carry an unfinished item forward from last month with "From <YYYY-MM>" in Notes. No credentials, and no full bank, card or SIN numbers.
 
 ## Step 9: Fixing (only after the preparer approves)
 
@@ -160,9 +199,33 @@ Status starts as `Open` and Notes starts blank so staff can fill them in. Includ
 5. Finish with what changed (counts and a short list) and what is left. Tell the preparer to tick Transaction Review & Reconciliation in the Hub, then to send the financials and tick Financials sent on the tax remittance dashboard.
 6. Year-end, CRA statements of account and the client snapshot are separate: point to year-end-review for a CRA rec or a full-year check, and mention monthly-client-snapshot as the next step when the review passes.
 
-## Step 10: Write or update the client profile
+## Step 10: Update what we know about the client
 
-The profile lives in the Company Hub, in the "Month-end review profile" box on the client's close page. It is not a skill and is never saved to SharePoint.
+### Client has a Claude folder
+
+Once the fixes are done, ask: **"Did anything in the SOP change this month?"** Then list the proposed updates in one numbered table and wait for approval, item by item. **Nothing is written to the folder until the preparer approves it.**
+
+| # | File | Change | Why / source |
+|---|---|---|---|
+
+What goes where:
+- **Client Brain**: new open questions (what we need, and from whom); answered items moved to Answered with the date and who answered; a short note under Monthly notes for M.
+- **Client Profile**: only facts that are now permanent, such as a new account, a changed pay day, or a check to skip.
+- **Vendor List**: new vendors, a confirmed account or tax, and changes to Expected every month (new, stopped, or a new normal amount).
+- **SOP**: never edited here. If the answer to the SOP question is yes, list what changed so the preparer can update it.
+- **Bookkeeping Rules**: never edited here. Suggest the change to Brad.
+
+How to write the approved updates:
+1. Get the real file, not its text: with the Microsoft 365 connector, read it with `?as=file`, edit that copy, and save it back to the same item with the version you read, so someone else's changes aren't lost. Never rebuild a Word or Excel file from extracted text, and never replace one with plain text.
+2. Change only the approved lines. Keep the layout and everything else, and update the "last updated" or draft line if the file has one.
+3. Read the file back and confirm the change is there before saying it is saved.
+4. If the file can't be edited or saved from here (no write access, or it is open or changed), don't claim it is saved. Give the approved wording under each file name so the preparer can paste it in.
+
+Never put logins, access codes, SINs, full account numbers or personal comments in any of these files. Do not send the preparer to the Hub's profile box for these clients; it is not used once there is a Claude folder.
+
+### No Claude folder
+
+The profile lives in the Company Hub, in the "Month-end review profile" box on the client's close page.
 
 On a first run, or when the preparer says a check isn't relevant for this client, write the profile as plain text in the format below, show it in the chat, and tell the preparer to **paste it into the Month-end review profile box on the client's close page in the Hub and press Save profile.** On a later run, if something should change, give the full updated profile the same way. Do not claim anything is saved; only the preparer saves it in the Hub.
 
@@ -194,9 +257,6 @@ Last updated: <date> by <preparer>   Basis: <accrual/cash>   HST: <registered / 
 
 ## Notes
 - <anything else the next preparer should know>
-
-## Output
-- Always create the downloadable punch-list CSV (Step 8). Never save it to SharePoint.
 ```
 
-On a later run, treat the profile as the preparer's standing instructions: apply it, and say in one line if anything in it looks out of date (for example an expected recurring payment that has stopped for three months).
+On a later run, treat the profile (Hub or Claude folder) as the preparer's standing instructions: apply it, and say in one line if anything in it looks out of date (for example an expected recurring payment that has stopped for three months).

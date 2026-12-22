@@ -19,7 +19,7 @@ interface Row {
     month_date: string;
     preparer_staff_id: string | null;
     reviewer_staff_id: string | null;
-    clients: { display_name: string } | null;
+    clients: { display_name: string; claude_folder_url: string | null } | null;
   } | null;
 }
 
@@ -38,7 +38,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
   const { data } = await supabase
     .from("close_checklist_items")
     .select(
-      "id, title, role, due_date, is_done, how_to, claude_skill, client_closes!inner(id, client_id, month_date, preparer_staff_id, reviewer_staff_id, clients(display_name))",
+      "id, title, role, due_date, is_done, how_to, claude_skill, client_closes!inner(id, client_id, month_date, preparer_staff_id, reviewer_staff_id, clients(display_name, claude_folder_url))",
     )
     .eq("is_done", false)
     .order("due_date", { ascending: true, nullsFirst: false })
@@ -66,6 +66,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
     closeId: r.client_closes!.id,
     clientId: r.client_closes!.client_id,
     clientName: r.client_closes!.clients?.display_name ?? "Client",
+    claudeFolderUrl: r.client_closes!.clients?.claude_folder_url ?? null,
   }));
 
   const groups: { label: string; tone: string; list: DocketItem[] }[] = [

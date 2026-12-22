@@ -1,3 +1,5 @@
+import { claudeFolderNote } from "@/lib/claude-folder";
+
 export type Frequency = "monthly" | "biweekly" | "weekly" | "quarterly" | "annually" | "one_off";
 
 export const FREQUENCIES: { value: Frequency; label: string }[] = [
@@ -178,7 +180,7 @@ export function ordinal(n: number): string {
 }
 
 /** Opens a new Claude chat that already asks for the skill, for the given context. */
-export function claudeSkillLink(skill: string, context?: string): string {
-  const prompt = `Use the ${skill} skill${context ? ` for ${context}` : ""}.`;
+export function claudeSkillLink(skill: string, context?: string, folderUrl?: string | null): string {
+  const prompt = `Use the ${skill} skill${context ? ` for ${context}` : ""}.${claudeFolderNote(folderUrl)}`;
   return "https://claude.ai/new?q=" + encodeURIComponent(prompt);
 }
