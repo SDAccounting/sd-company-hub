@@ -114,6 +114,9 @@ export async function loadPayroll(supabase: SupabaseClient, from: string, to: st
   return { from: start, to: end, weeks, totals };
 }
 
+/** A day's hours without the vacation part, which only counts in the Vacation column. */
+export const dayWorked = (r: PayrollRow, i: number) => r.days[i] - r.leave[i];
+
 /** CSV rows: each employee's weeks, then their total for the period. */
 export function payrollCsv(p: Payroll): { headers: string[]; rows: unknown[][] } {
   const headers = ["Employee", "Week start", "Week end", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Worked", "Vacation", "Stat holiday", "Total", "Vacation days", "Stat holidays in week", "Signed off"];
@@ -123,7 +126,7 @@ export function payrollCsv(p: Payroll): { headers: string[]; rows: unknown[][] }
     for (const w of p.weeks) {
       const r = w.rows.find((x) => x.name === t.name)!;
       const leaveDays = r.leave.flatMap((h, i) => (h ? [`${addDaysISO(w.monday, i)} (${n(h)})`] : []));
-      rows.push([r.name, w.monday, w.sunday, ...r.days.map(n), n(r.worked), n(r.vacation), n(r.stat), n(r.total), leaveDays.join("; "), w.holidays.join("; "), r.signedOff ? "yes" : "no"]);
+      rows.push([r.name, w.monday, w.sunday, ...r.days.map((_, i) => (!r.leave[i] ? n(dayWorked(r, i)) : dayWorked(r, i) ? `${n(dayWorked(r, i))} V` : "V")), n(r.worked), n(r.vacation), n(r.stat), n(r.total), leaveDays.join("; "), w.holidays.join("; "), r.signedOff ? "yes" : "no"]);
     }
     rows.push([`${t.name} total`, p.from, p.to, "", "", "", "", "", "", "", n(t.worked), n(t.vacation), n(t.stat), n(t.total), "", "", ""]);
   }

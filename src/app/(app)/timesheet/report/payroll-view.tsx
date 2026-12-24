@@ -1,6 +1,6 @@
 import { addDaysISO } from "@/lib/timesheet";
 import { fmt } from "@/lib/timesheet-report";
-import type { Payroll } from "@/lib/payroll";
+import { dayWorked, type Payroll } from "@/lib/payroll";
 
 const shortDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: "UTC" });
 const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -14,7 +14,7 @@ export function PayrollView({ payroll }: { payroll: Payroll }) {
   return (
     <div className="space-y-4">
       <p className="text-xs text-slate-500">
-        Whole weeks, Monday to Sunday: {shortDate(payroll.from)} – {shortDate(payroll.to)}. Vacation is included in each day’s hours and marked “V”. Export CSV gives the same figures.
+        Whole weeks, Monday to Sunday: {shortDate(payroll.from)} – {shortDate(payroll.to)}. A vacation day shows “V”; its hours count in the Vacation column, not under the day. Export CSV gives the same figures.
       </p>
 
       <div className={card}>
@@ -71,8 +71,14 @@ export function PayrollView({ payroll }: { payroll: Payroll }) {
                   <td className="px-3 py-2 font-medium text-slate-900">{r.name}</td>
                   {r.days.map((h, i) => (
                     <td key={i} className={`px-1 py-2 text-center font-mono text-xs ${r.leave[i] ? "bg-sky-50 text-sky-800" : ""}`}>
-                      {dash(h)}
-                      {r.leave[i] > 0 && <div className="text-[10px]">V {fmt(r.leave[i])}</div>}
+                      {r.leave[i] > 0 ? (
+                        <>
+                          {dayWorked(r, i) > 0 && <div>{fmt(dayWorked(r, i))}</div>}
+                          <div className="font-semibold">V</div>
+                        </>
+                      ) : (
+                        dash(h)
+                      )}
                     </td>
                   ))}
                   <td className={num}>{dash(r.worked)}</td>
