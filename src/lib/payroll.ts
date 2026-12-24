@@ -57,7 +57,7 @@ export async function loadPayroll(supabase: SupabaseClient, from: string, to: st
   const [entries, staffRes, holidayRes, signoffRes] = await Promise.all([
     fetchEntries(supabase, { from: lookback, to: end }),
     supabase.from("staff").select("id, full_name, active, stat_pay").returns<{ id: string; full_name: string; active: boolean; stat_pay: boolean }[]>(),
-    supabase.from("stat_holidays").select("holiday_date, name").gte("holiday_date", lookback).lte("holiday_date", end).order("holiday_date").returns<{ holiday_date: string; name: string }[]>(),
+    supabase.from("stat_holidays").select("holiday_date, name, paid").gte("holiday_date", lookback).lte("holiday_date", end).order("holiday_date").returns<{ holiday_date: string; name: string; paid: boolean }[]>(),
     supabase.from("timesheet_signoffs").select("staff_id, period_start, period_end").lte("period_start", end).gte("period_end", start).returns<{ staff_id: string; period_start: string; period_end: string }[]>(),
   ]);
   // A payroll figure that silently left something out would be paid wrong.
@@ -65,7 +65,8 @@ export async function loadPayroll(supabase: SupabaseClient, from: string, to: st
   if (failed) throw new Error(failed.message);
 
   const real = entries.filter((e) => !e.is_sample);
-  const holidays = new Map((holidayRes.data ?? []).map((h) => [h.holiday_date, h.name]));
+  const holidays = new Map((holidayRes.data ?? []).map((h) => [h.holiday_date, h.paid ? h.name : `${h.name} (no stat pay)`]));
+  const paidDates = (holidayRes.data ?? []).filter((h) => h.paid).map((h) => h.holiday_date);
 
   // Everyone active, plus anyone else who has hours in the period.
   const names = new Map((staffRes.data ?? []).filter((s) => s.active).map((s) => [s.id, s.full_name]));
@@ -96,7 +97,7 @@ export async function loadPayroll(supabase: SupabaseClient, from: string, to: st
       // Ontario formula: regular wages and vacation pay in the 4 work weeks before
       // the holiday week, divided by 20, for each holiday. In hours, so it holds
       // while the pay rate doesn't change.
-      const holidayCount = [...holidays.keys()].filter((d) => d >= monday && d <= sunday).length;
+      const holidayCount = paidDates.filter((d) => d >= monday && d <= sunday).length;
       let statBase: number | null = null;
       if (holidayCount > 0 && stat === 0 && statEligible.has(staffId)) {
         const from4 = addDaysISO(monday, -28);
