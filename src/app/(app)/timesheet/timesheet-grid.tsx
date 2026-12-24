@@ -4,7 +4,7 @@ import { Fragment, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { logTime, deleteRow } from "./actions";
 import { StaffPicker } from "./staff-picker";
-import type { WeekDay } from "@/lib/timesheet";
+import { isTimeOffName, type WeekDay } from "@/lib/timesheet";
 import { SignoffPanel, type SignoffInfo } from "./signoff-panel";
 
 const MIN_NOTE = 5;
@@ -62,7 +62,7 @@ function buildRows(
         clientId: e.client_id,
         categoryId: e.category_id,
         engagementId: e.engagement_id,
-        clientName: e.client_id ? clientNames.get(e.client_id) ?? "Unknown client" : e.category_id && categoryNames.get(e.category_id) === "Time off" ? "Vacation / time off" : "Internal / Admin",
+        clientName: e.client_id ? clientNames.get(e.client_id) ?? "Unknown client" : e.category_id && isTimeOffName(categoryNames.get(e.category_id)) ? "Vacation / time off" : "Internal / Admin",
         categoryName: e.category_id ? categoryNames.get(e.category_id) ?? "—" : "—",
         engagementLabel: e.engagement_id ? engagementLabels[e.engagement_id] ?? "Cleanup engagement" : null,
         hours: days.map(() => null),
@@ -163,7 +163,7 @@ export function TimesheetGrid({
   function addRow() {
     if (!quickClientId) return setError("Pick a client first.");
     const isTimeOff = quickClientId === "timeoff";
-    const timeOffCat = categories.find((c) => c.name === "Time off");
+    const timeOffCat = categories.find((c) => c.active !== false && isTimeOffName(c.name));
     if (isTimeOff && !timeOffCat) return setError("Time off isn't set up yet — ask an admin.");
     const dayIndex = days.findIndex((d) => d.date === quickDate);
     if (dayIndex < 0) return setError("Pick a date inside the week you're viewing.");
@@ -402,7 +402,7 @@ export function TimesheetGrid({
             className="rounded-md border border-slate-300 px-3 py-2 text-sm sm:w-52"
           >
             <option value="">Category…</option>
-            {categories.filter((c) => c.active !== false && c.name !== "Time off").map((c) => (
+            {categories.filter((c) => c.active !== false && !isTimeOffName(c.name)).map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
               </option>

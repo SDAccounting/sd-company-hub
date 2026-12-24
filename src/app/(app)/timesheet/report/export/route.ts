@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { getStaffAccess } from "@/lib/access";
 import { toCsv } from "@/lib/csv";
+import { loadPayroll, payrollCsv } from "@/lib/payroll";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,19 @@ export async function GET(request: Request) {
   const categoryId = url.searchParams.get("categoryId") ?? "";
 
   const supabase = await createClient();
+
+  if (url.searchParams.get("view") === "payroll") {
+    const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+    if (!isDate(from) || !isDate(to)) return new Response("Pick a date range.", { status: 400 });
+    const payroll = await loadPayroll(supabase, from, to);
+    const { headers, rows } = payrollCsv(payroll);
+    return new Response(toCsv(headers, rows), {
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="payroll-${payroll.from}-to-${payroll.to}.csv"`,
+      },
+    });
+  }
 
   let query = supabase
     .from("time_entries")

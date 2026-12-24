@@ -1,5 +1,10 @@
 const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+/** Vacation is filed under "Vacation"; older set-ups called the category "Time off". */
+export function isTimeOffName(name: string | null | undefined): boolean {
+  return name === "Vacation" || name === "Time off";
+}
+
 function toISODate(d: Date) {
   return d.toISOString().slice(0, 10);
 }

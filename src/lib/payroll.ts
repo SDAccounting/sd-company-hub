@@ -1,0 +1,131 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { addDaysISO, isTimeOffName } from "@/lib/timesheet";
+import { fetchEntries, mondayOfISO, type ReportEntry } from "@/lib/timesheet-report";
+
+// The payroll summary: daily and weekly hours for each employee, shared by the
+// Payroll view of the timesheet report and its CSV export.
+
+export interface PayrollRow {
+  staffId: string;
+  name: string;
+  days: number[]; // Mon..Sun, everything paid that day
+  leave: number[]; // Mon..Sun, the vacation / time off part of `days`
+  worked: number;
+  vacation: number;
+  stat: number; // stat holiday hours logged on the timesheet
+  total: number;
+  signedOff: boolean;
+}
+
+export interface PayrollWeek {
+  monday: string;
+  sunday: string;
+  holidays: string[]; // "Dec 25 Christmas Day"
+  rows: PayrollRow[];
+}
+
+export interface PayrollTotal {
+  name: string;
+  worked: number;
+  vacation: number;
+  stat: number;
+  total: number;
+}
+
+export interface Payroll {
+  from: string; // Monday
+  to: string; // Sunday
+  weeks: PayrollWeek[];
+  totals: PayrollTotal[];
+}
+
+const isStatEntry = (e: ReportEntry, holidays: Map<string, string>) =>
+  !e.client_id && holidays.has(e.entry_date) && /stat\w*\s+holiday/i.test(e.note ?? "");
+
+const holidayLabel = (iso: string, name: string) =>
+  `${new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: "UTC" })} ${name}`;
+
+/** Whole Monday-to-Sunday weeks covering `from` to `to`. */
+export async function loadPayroll(supabase: SupabaseClient, from: string, to: string): Promise<Payroll> {
+  const start = mondayOfISO(from);
+  const end = addDaysISO(mondayOfISO(to), 6);
+
+  const [entries, staffRes, holidayRes, signoffRes] = await Promise.all([
+    fetchEntries(supabase, { from: start, to: end }),
+    supabase.from("staff").select("id, full_name").eq("active", true).returns<{ id: string; full_name: string }[]>(),
+    supabase.from("stat_holidays").select("holiday_date, name").gte("holiday_date", start).lte("holiday_date", end).order("holiday_date").returns<{ holiday_date: string; name: string }[]>(),
+    supabase.from("timesheet_signoffs").select("staff_id, period_start, period_end").lte("period_start", end).gte("period_end", start).returns<{ staff_id: string; period_start: string; period_end: string }[]>(),
+  ]);
+  // A payroll figure that silently left something out would be paid wrong.
+  const failed = staffRes.error ?? holidayRes.error ?? signoffRes.error;
+  if (failed) throw new Error(failed.message);
+
+  const real = entries.filter((e) => !e.is_sample);
+  const holidays = new Map((holidayRes.data ?? []).map((h) => [h.holiday_date, h.name]));
+
+  // Everyone active, plus anyone else who has hours in the period.
+  const names = new Map((staffRes.data ?? []).map((s) => [s.id, s.full_name]));
+  for (const e of real) if (!names.has(e.staff_id)) names.set(e.staff_id, e.staff?.full_name ?? "Unknown");
+  const staff = [...names].filter(([, n]) => !/\(test\)/i.test(n)).sort((a, b) => a[1].localeCompare(b[1]));
+
+  const weeks: PayrollWeek[] = [];
+  for (let monday = start; monday <= end; monday = addDaysISO(monday, 7)) {
+    const sunday = addDaysISO(monday, 6);
+    const rows = staff.map(([staffId, name]): PayrollRow => {
+      const days = [0, 0, 0, 0, 0, 0, 0];
+      const leave = [0, 0, 0, 0, 0, 0, 0];
+      let worked = 0;
+      let vacation = 0;
+      let stat = 0;
+      for (const e of real) {
+        if (e.staff_id !== staffId || e.entry_date < monday || e.entry_date > sunday) continue;
+        const i = Math.round((Date.parse(e.entry_date) - Date.parse(monday)) / 86400000);
+        const h = Number(e.hours);
+        days[i] += h;
+        if (isTimeOffName(e.timesheet_categories?.name)) {
+          leave[i] += h;
+          vacation += h;
+        } else if (isStatEntry(e, holidays)) stat += h;
+        else worked += h;
+      }
+      const signedOff = (signoffRes.data ?? []).some((s) => s.staff_id === staffId && s.period_start <= monday && s.period_end >= monday);
+      return { staffId, name, days, leave, worked, vacation, stat, total: worked + vacation + stat, signedOff };
+    });
+    weeks.push({
+      monday,
+      sunday,
+      holidays: [...holidays].filter(([d]) => d >= monday && d <= sunday).map(([d, n]) => holidayLabel(d, n)),
+      rows,
+    });
+  }
+
+  const totals = staff.map(([staffId, name]) => {
+    const t: PayrollTotal = { name, worked: 0, vacation: 0, stat: 0, total: 0 };
+    for (const w of weeks) {
+      const r = w.rows.find((x) => x.staffId === staffId)!;
+      t.worked += r.worked;
+      t.vacation += r.vacation;
+      t.stat += r.stat;
+      t.total += r.total;
+    }
+    return t;
+  });
+
+  return { from: start, to: end, weeks, totals };
+}
+
+/** CSV rows: each employee's weeks, then their total for the period. */
+export function payrollCsv(p: Payroll): { headers: string[]; rows: unknown[][] } {
+  const headers = ["Employee", "Week start", "Week end", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Worked", "Vacation", "Stat holiday", "Total", "Vacation days", "Stat holidays in week", "Signed off"];
+  const n = (x: number) => x.toFixed(2);
+  const rows: unknown[][] = [];
+  for (const t of p.totals) {
+    for (const w of p.weeks) {
+      const r = w.rows.find((x) => x.name === t.name)!;
+      const leaveDays = r.leave.flatMap((h, i) => (h ? [`${addDaysISO(w.monday, i)} (${n(h)})`] : []));
+      rows.push([r.name, w.monday, w.sunday, ...r.days.map(n), n(r.worked), n(r.vacation), n(r.stat), n(r.total), leaveDays.join("; "), w.holidays.join("; "), r.signedOff ? "yes" : "no"]);
+    }
+    rows.push([`${t.name} total`, p.from, p.to, "", "", "", "", "", "", "", n(t.worked), n(t.vacation), n(t.stat), n(t.total), "", "", ""]);
+  }
+  return { headers, rows };
+}

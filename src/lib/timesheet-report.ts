@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { addDaysISO } from "@/lib/timesheet";
+import { addDaysISO, isTimeOffName } from "@/lib/timesheet";
 
 // Helpers for the admin timesheet reports.
 
@@ -98,7 +98,7 @@ export function expectedHours(from: string, to: string, s: Schedule, holidays: S
 export type Bucket = "client" | "internal" | "timeoff";
 
 export function bucketOf(e: ReportEntry): Bucket {
-  if (e.timesheet_categories?.name === "Time off") return "timeoff";
+  if (isTimeOffName(e.timesheet_categories?.name)) return "timeoff";
   return e.client_id ? "client" : "internal";
 }
 

@@ -2,7 +2,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getStaffAccess } from "@/lib/access";
-import { addDaysISO } from "@/lib/timesheet";
+import { addDaysISO, payPeriodFor } from "@/lib/timesheet";
+import { payAnchor } from "@/lib/pay-anchor";
+import { loadPayroll } from "@/lib/payroll";
+import { PayrollView } from "./payroll-view";
 import {
   DEFAULT_SCHEDULE,
   STATUS_STYLE,
@@ -19,10 +22,11 @@ import { ClearSampleButton } from "./clear-sample-button";
 
 export const dynamic = "force-dynamic";
 
-type View = "staff" | "client" | "category" | "billable" | "trend";
+type View = "staff" | "client" | "category" | "billable" | "trend" | "payroll";
 
 const VIEWS: { key: View; label: string }[] = [
   { key: "staff", label: "Staff by week" },
+  { key: "payroll", label: "Payroll" },
   { key: "client", label: "By client" },
   { key: "category", label: "By category" },
   { key: "billable", label: "Billable vs internal" },
@@ -32,6 +36,8 @@ const VIEWS: { key: View; label: string }[] = [
 const RANGES = [
   { key: "thisweek", label: "This week" },
   { key: "lastweek", label: "Last week" },
+  { key: "payperiod", label: "This pay period" },
+  { key: "lastpayperiod", label: "Last pay period" },
   { key: "last4", label: "Last 4 weeks" },
   { key: "thismonth", label: "This month" },
   { key: "lastmonth", label: "Last month" },
@@ -64,9 +70,11 @@ export default async function TimesheetReportPage({
 
   const params = await searchParams;
   const view: View = VIEWS.some((v) => v.key === params.view) ? (params.view as View) : "staff";
-  const range = RANGES.some((r) => r.key === params.range) ? params.range! : "thisweek";
+  const range = RANGES.some((r) => r.key === params.range) ? params.range! : view === "payroll" ? "payperiod" : "thisweek";
   const today = torontoToday();
   const thisMonday = mondayOfISO(today);
+  const supabase = await createClient();
+  const period = payPeriodFor(today, await payAnchor(supabase));
 
   let from: string;
   let to: string;
@@ -74,6 +82,14 @@ export default async function TimesheetReportPage({
     case "lastweek":
       from = addDaysISO(thisMonday, -7);
       to = addDaysISO(thisMonday, -1);
+      break;
+    case "payperiod":
+      from = period.start;
+      to = period.end;
+      break;
+    case "lastpayperiod":
+      from = addDaysISO(period.start, -14);
+      to = addDaysISO(period.start, -1);
       break;
     case "last4":
       from = addDaysISO(thisMonday, -21);
@@ -103,7 +119,6 @@ export default async function TimesheetReportPage({
   const fetchFrom = view === "trend" ? addDaysISO(thisMonday, -49) : mondayOfISO(from);
   const fetchTo = view === "trend" ? addDaysISO(thisMonday, 6) : addDaysISO(mondayOfISO(to), 6);
 
-  const supabase = await createClient();
   const [entries, { data: staffRows }, { data: holidayRows }] = await Promise.all([
     fetchEntries(supabase, { from: fetchFrom, to: fetchTo }),
     supabase
@@ -182,6 +197,8 @@ export default async function TimesheetReportPage({
       </div>
     );
   }
+
+  if (view === "payroll") body = <PayrollView payroll={await loadPayroll(supabase, from, to)} />;
 
   if (view === "client") {
     const map = new Map<string, { id: string; name: string; hours: number; people: Set<string> }>();
@@ -381,7 +398,7 @@ export default async function TimesheetReportPage({
     );
   }
 
-  const exportQuery = new URLSearchParams({ from, to }).toString();
+  const exportQuery = new URLSearchParams({ from, to, ...(view === "payroll" ? { view } : {}) }).toString();
 
   return (
     <div className="space-y-4">
@@ -405,7 +422,7 @@ export default async function TimesheetReportPage({
 
       <div className="flex flex-wrap gap-1 border-b border-slate-200">
         {VIEWS.map((v) => (
-          <Link key={v.key} href={qs({ view: v.key })} className={tab(v.key === view)}>
+          <Link key={v.key} href={v.key === "payroll" ? "/timesheet/report?view=payroll" : qs({ view: v.key })} className={tab(v.key === view)}>
             {v.label}
           </Link>
         ))}
