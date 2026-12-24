@@ -12,7 +12,8 @@ export interface PayrollRow {
   leave: number[]; // Mon..Sun, the vacation / time off part of `days`
   worked: number;
   vacation: number;
-  stat: number; // stat holiday hours logged on the timesheet
+  stat: number; // stat holiday hours: logged on the timesheet, otherwise calculated
+  statBase: number | null; // worked + vacation hours in the 4 weeks before, when calculated
   total: number;
   signedOff: boolean;
 }
@@ -50,10 +51,13 @@ export async function loadPayroll(supabase: SupabaseClient, from: string, to: st
   const start = mondayOfISO(from);
   const end = addDaysISO(mondayOfISO(to), 6);
 
+  // Public holiday pay looks back over the 4 work weeks before the holiday week.
+  const lookback = addDaysISO(start, -28);
+
   const [entries, staffRes, holidayRes, signoffRes] = await Promise.all([
-    fetchEntries(supabase, { from: start, to: end }),
-    supabase.from("staff").select("id, full_name").eq("active", true).returns<{ id: string; full_name: string }[]>(),
-    supabase.from("stat_holidays").select("holiday_date, name").gte("holiday_date", start).lte("holiday_date", end).order("holiday_date").returns<{ holiday_date: string; name: string }[]>(),
+    fetchEntries(supabase, { from: lookback, to: end }),
+    supabase.from("staff").select("id, full_name, active, stat_pay").returns<{ id: string; full_name: string; active: boolean; stat_pay: boolean }[]>(),
+    supabase.from("stat_holidays").select("holiday_date, name").gte("holiday_date", lookback).lte("holiday_date", end).order("holiday_date").returns<{ holiday_date: string; name: string }[]>(),
     supabase.from("timesheet_signoffs").select("staff_id, period_start, period_end").lte("period_start", end).gte("period_end", start).returns<{ staff_id: string; period_start: string; period_end: string }[]>(),
   ]);
   // A payroll figure that silently left something out would be paid wrong.
@@ -64,8 +68,9 @@ export async function loadPayroll(supabase: SupabaseClient, from: string, to: st
   const holidays = new Map((holidayRes.data ?? []).map((h) => [h.holiday_date, h.name]));
 
   // Everyone active, plus anyone else who has hours in the period.
-  const names = new Map((staffRes.data ?? []).map((s) => [s.id, s.full_name]));
-  for (const e of real) if (!names.has(e.staff_id)) names.set(e.staff_id, e.staff?.full_name ?? "Unknown");
+  const names = new Map((staffRes.data ?? []).filter((s) => s.active).map((s) => [s.id, s.full_name]));
+  for (const e of real) if (e.entry_date >= start && !names.has(e.staff_id)) names.set(e.staff_id, e.staff?.full_name ?? "Unknown");
+  const statEligible = new Set((staffRes.data ?? []).filter((s) => s.active && s.stat_pay).map((s) => s.id));
   const staff = [...names].filter(([, n]) => !/\(test\)/i.test(n)).sort((a, b) => a[1].localeCompare(b[1]));
 
   const weeks: PayrollWeek[] = [];
@@ -88,8 +93,20 @@ export async function loadPayroll(supabase: SupabaseClient, from: string, to: st
         } else if (isStatEntry(e, holidays)) stat += h;
         else worked += h;
       }
+      // Ontario formula: regular wages and vacation pay in the 4 work weeks before
+      // the holiday week, divided by 20, for each holiday. In hours, so it holds
+      // while the pay rate doesn't change.
+      const holidayCount = [...holidays.keys()].filter((d) => d >= monday && d <= sunday).length;
+      let statBase: number | null = null;
+      if (holidayCount > 0 && stat === 0 && statEligible.has(staffId)) {
+        const from4 = addDaysISO(monday, -28);
+        statBase = real
+          .filter((e) => e.staff_id === staffId && e.entry_date >= from4 && e.entry_date < monday && !isStatEntry(e, holidays))
+          .reduce((sum, e) => sum + Number(e.hours), 0);
+        stat = (Math.round((statBase / 20) * 100) / 100) * holidayCount;
+      }
       const signedOff = (signoffRes.data ?? []).some((s) => s.staff_id === staffId && s.period_start <= monday && s.period_end >= monday);
-      return { staffId, name, days, leave, worked, vacation, stat, total: worked + vacation + stat, signedOff };
+      return { staffId, name, days, leave, worked, vacation, stat, statBase, total: worked + vacation + stat, signedOff };
     });
     weeks.push({
       monday,
@@ -119,16 +136,16 @@ export const dayWorked = (r: PayrollRow, i: number) => r.days[i] - r.leave[i];
 
 /** CSV rows: each employee's weeks, then their total for the period. */
 export function payrollCsv(p: Payroll): { headers: string[]; rows: unknown[][] } {
-  const headers = ["Employee", "Week start", "Week end", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Worked", "Vacation", "Stat holiday", "Total", "Vacation days", "Stat holidays in week", "Signed off"];
+  const headers = ["Employee", "Week start", "Week end", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Worked", "Vacation", "Stat holiday", "Total", "Vacation days", "Stat holidays in week", "Stat pay basis (hours, 4 weeks before)", "Signed off"];
   const n = (x: number) => x.toFixed(2);
   const rows: unknown[][] = [];
   for (const t of p.totals) {
     for (const w of p.weeks) {
       const r = w.rows.find((x) => x.name === t.name)!;
       const leaveDays = r.leave.flatMap((h, i) => (h ? [`${addDaysISO(w.monday, i)} (${n(h)})`] : []));
-      rows.push([r.name, w.monday, w.sunday, ...r.days.map((_, i) => (!r.leave[i] ? n(dayWorked(r, i)) : dayWorked(r, i) ? `${n(dayWorked(r, i))} V` : "V")), n(r.worked), n(r.vacation), n(r.stat), n(r.total), leaveDays.join("; "), w.holidays.join("; "), r.signedOff ? "yes" : "no"]);
+      rows.push([r.name, w.monday, w.sunday, ...r.days.map((_, i) => (!r.leave[i] ? n(dayWorked(r, i)) : dayWorked(r, i) ? `${n(dayWorked(r, i))} V` : "V")), n(r.worked), n(r.vacation), n(r.stat), n(r.total), leaveDays.join("; "), w.holidays.join("; "), r.statBase === null ? "" : n(r.statBase), r.signedOff ? "yes" : "no"]);
     }
-    rows.push([`${t.name} total`, p.from, p.to, "", "", "", "", "", "", "", n(t.worked), n(t.vacation), n(t.stat), n(t.total), "", "", ""]);
+    rows.push([`${t.name} total`, p.from, p.to, "", "", "", "", "", "", "", n(t.worked), n(t.vacation), n(t.stat), n(t.total), "", "", "", ""]);
   }
   return { headers, rows };
 }

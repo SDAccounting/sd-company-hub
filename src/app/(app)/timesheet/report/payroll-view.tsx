@@ -14,7 +14,7 @@ export function PayrollView({ payroll }: { payroll: Payroll }) {
   return (
     <div className="space-y-4">
       <p className="text-xs text-slate-500">
-        Whole weeks, Monday to Sunday: {shortDate(payroll.from)} – {shortDate(payroll.to)}. A vacation day shows “V”; its hours count in the Vacation column, not under the day. Export CSV gives the same figures.
+        Whole weeks, Monday to Sunday: {shortDate(payroll.from)} – {shortDate(payroll.to)}. A vacation day shows “V”; its hours count in the Vacation column, not under the day. Stat holiday hours are each person’s worked and vacation hours in the 4 weeks before the holiday week, divided by 20, per holiday (hover a figure to see the basis). Check the last and first shift rule yourself. Export CSV gives the same figures.
       </p>
 
       <div className={card}>
@@ -83,7 +83,9 @@ export function PayrollView({ payroll }: { payroll: Payroll }) {
                   ))}
                   <td className={num}>{dash(r.worked)}</td>
                   <td className={num}>{dash(r.vacation)}</td>
-                  <td className={num}>{dash(r.stat)}</td>
+                  <td className={num} title={r.statBase === null ? undefined : `${fmt(r.statBase)} h in the 4 weeks before ÷ 20, per holiday`}>
+                    {dash(r.stat)}
+                  </td>
                   <td className={`${num} font-semibold`}>{dash(r.total)}</td>
                   <td className="px-3 py-2 text-center text-xs">{r.signedOff ? <span className="text-emerald-700">Yes</span> : <span className="text-slate-400">No</span>}</td>
                 </tr>
