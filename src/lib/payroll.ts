@@ -135,6 +135,15 @@ export async function loadPayroll(supabase: SupabaseClient, from: string, to: st
 /** A day's hours without the vacation part, which only counts in the Vacation column. */
 export const dayWorked = (r: PayrollRow, i: number) => r.days[i] - r.leave[i];
 
+/** One row per employee for the whole period, for entering payroll. Skips anyone with nothing to pay. */
+export function payrollSummaryCsv(p: Payroll): { headers: string[]; rows: unknown[][] } {
+  const n = (x: number) => x.toFixed(2);
+  return {
+    headers: ["Employee", "Pay period start", "Pay period end", "Worked", "Vacation", "Stat holiday", "Total"],
+    rows: p.totals.filter((t) => t.total > 0).map((t) => [t.name, p.from, p.to, n(t.worked), n(t.vacation), n(t.stat), n(t.total)]),
+  };
+}
+
 /** CSV rows: each employee's weeks, then their total for the period. */
 export function payrollCsv(p: Payroll): { headers: string[]; rows: unknown[][] } {
   const headers = ["Employee", "Week start", "Week end", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Worked", "Vacation", "Stat holiday", "Total", "Vacation days", "Stat holidays in week", "Stat pay basis (hours, 4 weeks before)", "Signed off"];

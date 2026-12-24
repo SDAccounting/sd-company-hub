@@ -411,6 +411,11 @@ export default async function TimesheetReportPage({
         </div>
         <div className="flex items-center gap-3">
           <ClearSampleButton sampleCount={sampleCount} />
+          {view === "payroll" && (
+            <a href={`/timesheet/report/export?${exportQuery}&summary=1`} className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700">
+              Export pay summary
+            </a>
+          )}
           <a href={`/timesheet/report/export?${exportQuery}`} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
             Export CSV
           </a>
